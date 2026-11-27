@@ -159,6 +159,10 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> val s = sheet; if (uri != null && s is Sheet.Event) vm.attach(s.instance, uri) }
+    // その場で写真を撮って添付（スマホのカメラアプリを使う）
+    val takePhoto = io.github.barista9409.calendar.util.rememberTakePhoto(
+        onTaken = { uri -> val s = sheet; if (s is Sheet.Event) vm.attach(s.instance, uri) else io.github.barista9409.calendar.util.CameraCapture.delete(context, uri) },
+        onNoCamera = { vm.notify("カメラアプリが見つかりません") })
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -327,6 +331,7 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
                                             io.github.barista9409.calendar.ui.sheet.AttachmentsSection(
                                                 attachState, uploading, s.instance.isRecurring,
                                                 onPick = { picker.launch(arrayOf("*/*")) },
+                                                onCamera = { takePhoto() },
                                                 onOpen = { a -> vm.openAttachment(s.instance, a) },
                                                 onRemove = { a -> vm.removeAttachment(s.instance, a) },
                                                 onLink = vm::linkAccount,

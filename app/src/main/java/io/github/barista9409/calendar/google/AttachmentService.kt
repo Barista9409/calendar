@@ -65,6 +65,8 @@ class AttachmentService(
         runCatching { store.save(file.id, file.name) { requireNotNull(context.contentResolver.openInputStream(uri)) } }
         val att = Attachment(file.id, file.name, file.mimeType, AttachmentText.fileUrl(file.id))
         setDescription(eventId, AttachmentText.withAdded(description(eventId), att))
+        // その場で撮った写真は、ドライブに送れたら端末からは消す（開くときは一時ファイルから）
+        io.github.barista9409.calendar.util.CameraCapture.delete(context, uri)
         return att
     }
 

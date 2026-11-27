@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -405,9 +406,23 @@ private fun AttachRow(draft: io.github.barista9409.calendar.model.EventDraft, on
         }
         if (added.isNotEmpty()) onChange(draft.copy(pendingFiles = draft.pendingFiles + added))
     }
+    // その場で写真を撮って添付（保存したときにアップロード）
+    var noCamera by remember { mutableStateOf(false) }
+    val takePhoto = io.github.barista9409.calendar.util.rememberTakePhoto(
+        onTaken = { uri ->
+            val name = uri.lastPathSegment ?: io.github.barista9409.calendar.util.CameraCapture.fileName()
+            onChange(draft.copy(pendingFiles = draft.pendingFiles + io.github.barista9409.calendar.model.PendingFile(uri.toString(), name)))
+        },
+        onNoCamera = { noCamera = true })
     val existing = io.github.barista9409.calendar.google.AttachmentText.parse(draft.attachmentBlock)
     ItemRow(Icons.Outlined.AttachFile, onClick = { picker.launch(arrayOf("*/*")) }) {
         Text("ファイルを添付", fontSize = 16.sp, color = scheme.primary)
+    }
+    ItemRow(Icons.Outlined.PhotoCamera, onClick = { takePhoto() }) {
+        Column {
+            Text("写真を撮って添付", fontSize = 16.sp, color = scheme.primary)
+            if (noCamera) Text("カメラアプリが見つかりません", fontSize = 12.sp, color = scheme.error)
+        }
     }
     if (existing.isNotEmpty() || draft.pendingFiles.isNotEmpty()) {
         Column(Modifier.padding(start = 56.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

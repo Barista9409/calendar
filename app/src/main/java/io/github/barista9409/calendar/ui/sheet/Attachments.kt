@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,6 +67,7 @@ fun AttachmentsSection(
     uploading: Float?,
     isRecurring: Boolean,
     onPick: () -> Unit,
+    onCamera: () -> Unit = {},
     onOpen: (Attachment) -> Unit,
     onRemove: (Attachment) -> Unit,
     onLink: (String) -> Unit,
@@ -132,8 +134,13 @@ fun AttachmentsSection(
                     Hint("ファイルを添付するには、${state.account} を Google と連携してください（審査のいらない、このアプリが作るファイルだけの権限です）。")
                     Button(onClick = { onLink(state.account) }) { Text("Google と連携") }
                 } else if (state.canEdit) {
-                    OutlinedButton(onClick = onPick) {
-                        Icon(Icons.Outlined.AttachFile, null); Spacer(Modifier.width(6.dp)); Text("ファイルを添付")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onPick) {
+                            Icon(Icons.Outlined.AttachFile, null); Spacer(Modifier.width(6.dp)); Text("ファイルを添付")
+                        }
+                        OutlinedButton(onClick = onCamera) {
+                            Icon(Icons.Outlined.PhotoCamera, null); Spacer(Modifier.width(6.dp)); Text("写真を撮る")
+                        }
                     }
                     if (state.items.isEmpty()) Hint("Google ドライブの「カレンダー添付ファイル」フォルダに保存し、予定の説明にリンクを書き込みます。リンクを知っている人なら見られるので、家族も Google カレンダーアプリから開けます。")
                     if (isRecurring) Hint("繰り返しの予定では、すべての回に添付されます。")

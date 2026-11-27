@@ -49,4 +49,46 @@ class CalendarPickerTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText("会議").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(rule.onAllNodesWithText("習い事").fetchSemanticsNodes().isEmpty())
     }
+
+    @Test fun editorHasTakePhoto() {
+        val draft = EventDraft(calendarId = 1L, start = java.time.LocalDateTime.of(2026, 11, 20, 10, 0), end = java.time.LocalDateTime.of(2026, 11, 20, 11, 0))
+        rule.setContent {
+            CalendarTheme { EventEditScreen(draft, all, loadColors = { emptyList() }, onChange = {}, onSave = {}, onClose = {}) }
+        }
+        rule.onNodeWithText("ファイルを添付").assertExists()
+        rule.onNodeWithText("写真を撮って添付").assertExists()
+    }
+
+    @Test fun photoFileName() {
+        assertEquals("写真_20261127_153012.jpg",
+            io.github.barista9409.calendar.util.CameraCapture.fileName(java.time.LocalDateTime.of(2026, 11, 27, 15, 30, 12)))
+        // ドライブでは「予定の日付_予定名_写真_…」になる
+        assertEquals("2026-12-24_面談_写真_20261127_153012.jpg", io.github.barista9409.calendar.google.AttachmentService.fileName(
+            java.time.LocalDate.of(2026, 12, 24), "面談", "写真_20261127_153012.jpg"))
+    }
+
+    @Test fun photoUriIsOursAndDeletable() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<CalendarApp>()
+        val uri = io.github.barista9409.calendar.util.CameraCapture.newPhotoUri(ctx)
+        assertTrue(io.github.barista9409.calendar.util.CameraCapture.isOurs(ctx, uri))
+        val f = java.io.File(java.io.File(ctx.filesDir, "attachments/camera"), uri.lastPathSegment!!)
+        f.writeText("x"); assertTrue(f.exists())
+        io.github.barista9409.calendar.util.CameraCapture.delete(ctx, uri)
+        org.junit.Assert.assertFalse(f.exists())
+    }
+
+    @Test fun eventDetailHasTakePhoto() {
+        var camera = 0
+        rule.setContent {
+            CalendarTheme {
+                io.github.barista9409.calendar.ui.sheet.AttachmentsSection(
+                    io.github.barista9409.calendar.ui.AttachState.Ready(emptyList(), true, true, "me@example.com"),
+                    uploading = null, isRecurring = false, onPick = {}, onCamera = { camera++ },
+                    onOpen = {}, onRemove = {}, onLink = {})
+            }
+        }
+        rule.onNodeWithText("ファイルを添付").assertExists()
+        rule.onNodeWithText("写真を撮る").performClick()
+        assertEquals(1, camera)
+    }
 }

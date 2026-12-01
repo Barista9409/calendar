@@ -125,7 +125,8 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         // ウィジェット・通知・共有から開いたときは、メニューや設定画面を閉じてカレンダーを見せる
         val external = intent.hasExtra(EXTRA_DATE) || intent.hasExtra(EXTRA_EVENT_ID) ||
-            intent.getBooleanExtra(EXTRA_NEW_EVENT, false) || intent.action == Intent.ACTION_SEND
+            intent.getBooleanExtra(EXTRA_NEW_EVENT, false) || intent.action == Intent.ACTION_SEND ||
+            intent.action == Intent.ACTION_SEND_MULTIPLE
         if (external) {
             openCalendars = false; openSync = false; openSettings = false; openUpdate = false
             vm.requestCloseDrawer()
@@ -136,10 +137,15 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(EXTRA_DATE)
         }
         if (intent.getBooleanExtra(EXTRA_NEW_EVENT, false)) { vm.newEvent(); intent.removeExtra(EXTRA_NEW_EVENT) }
-        if (intent.action == Intent.ACTION_SEND) {
-            val uri: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            uri?.let { vm.startShare(it) }
+        // ほかのアプリからの共有（1 つ／複数のファイル、件名・本文）
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            val uris: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+            } else listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM))
+            vm.startShare(uris, intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT))
             intent.action = null
         }
         if (intent.hasExtra(EXTRA_EVENT_ID)) {

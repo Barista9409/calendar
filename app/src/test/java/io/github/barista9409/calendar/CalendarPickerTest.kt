@@ -26,6 +26,15 @@ import org.robolectric.annotation.GraphicsMode
 class CalendarPickerTest {
     @get:Rule val rule = createComposeRule()
 
+    /** テスト環境（Robolectric）では FileProvider が前のテストの保存場所を覚えたままになるので、毎回忘れさせる */
+    @org.junit.Before fun clearFileProviderCache() {
+        runCatching {
+            val f = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+            f.isAccessible = true
+            (f.get(null) as MutableMap<*, *>).clear()
+        }
+    }
+
     private fun cal(id: Long, name: String) = CalendarInfo(id, name, "me@example.com", "com.google", 0xFF3157D5.toInt(),
         android.provider.CalendarContract.Calendars.CAL_ACCESS_OWNER, id == 1L, "me@example.com", "c$id")
 

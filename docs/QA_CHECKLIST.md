@@ -70,4 +70,5 @@
 | 62 | 設定が重なっている（アカウント・カレンダーの表示・同期の状態が何か所にもある） | 自動：ScreenRenderTest.menuHasOnlyViewItems / settingsScreenOpens / accountsAndCalendarsScreenOpens / syncScreenOpens。目視：メニュー＝カレンダーのチェック（アカウントの見出しでまとめてオン・オフ）・「同期」1 行・「設定」・（新しい版があるときだけ）「アップデートがあります」。設定＝アカウントとカレンダー／同期／見た目／予定／このアプリについて（アップデート・共有）。カレンダーのオン・オフはメニューだけ、アカウントの「このアプリで使う」は「アカウントとカレンダー」だけ、同期の状態は「同期」の画面とメニューの 1 行だけ |
 | 63 | 予定の入力画面のカレンダー選択に、メニューで非表示にしたカレンダーが出る | 自動：CalendarPickerTest（非表示は出さない。いまの予定が入っているカレンダーだけは残す）。目視：CalendarScreen から EventEditScreen に pickableCalendars を渡す |
 | 64 | その場で写真を撮って添付したい | 自動：CalendarPickerTest.editorHasTakePhoto / eventDetailHasTakePhoto / photoFileName / photoUriIsOursAndDeletable。目視：入力画面「写真を撮って添付」（保存でアップロード）、予定の詳細［写真を撮る］（すぐアップロード）。カメラアプリ（TakePicture）を使うのでカメラ権限は宣言しない（宣言すると許可が要る）。写真は filesDir/attachments/camera に保存し、ドライブに送れたら消す。キャンセル時も消す。カメラアプリが無ければ知らせる |
+| 65 | ほかのアプリの共有から、ファイルを付けた新しい予定を作りたい | 自動：ShareToEventTest（新しい予定に付く・件名と本文が予定名と説明に入る・やめる／保存せず閉じると写しを消す・ファイル名・選ぶダイアログ）。目視：共有（1 つ／複数）で「新しい予定を作る／今ある予定に添付／やめる」。新しい予定は Google の書き込めるカレンダーを選んでおく。受け取ったファイルは filesDir/attachments/shared に写し、送れたら消す |
 作業環境のビルドと単体テストが成功し、上の目視項目を確認してからリリースする。

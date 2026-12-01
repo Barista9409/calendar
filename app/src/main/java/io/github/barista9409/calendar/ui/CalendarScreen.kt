@@ -170,7 +170,8 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
     var header by remember { mutableStateOf(selected) }
     var preview by remember { mutableStateOf<OpenRequest.Preview?>(null) }
     var searching by remember { mutableStateOf(false) }
-    val shareUri by vm.shareUri.collectAsStateWithLifecycle()
+    val shared by vm.shared.collectAsStateWithLifecycle()
+    var shareToExisting by remember { mutableStateOf(false) }
     val pendingRecur by vm.pendingRecur.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         vm.openRequests.collect { r ->
@@ -199,7 +200,7 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
         }
     }
     BackHandler(enabled = sheet != null) {
-        if (sheetSize == SheetSize.FULL && sheet !is Sheet.Edit) vm.setSheetSize(SheetSize.HALF) else vm.closeSheet()
+        if (sheetSize == SheetSize.FULL && sheet !is Sheet.Edit) vm.setSheetSize(SheetSize.HALF) else if (sheet is Sheet.Edit) vm.discardEdit() else vm.closeSheet()
     }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     // 予定を消す前に、添付ファイルも消すか聞く
@@ -358,10 +359,16 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
         io.github.barista9409.calendar.ui.search.SearchScreen("予定を検索", vm::search, vm.zone,
             onPick = { e -> searching = false; vm.openEventFull(e.eventId, e.begin) }, onClose = { searching = false })
     }
-    // 他のアプリから共有されたファイル：添付先の予定を選ぶ
-    shareUri?.let { uri ->
-        io.github.barista9409.calendar.ui.search.SearchScreen("添付先の予定を検索（空欄で今後の予定）", vm::searchAttachTargets, vm.zone,
-            onPick = { e -> vm.attachShared(e, uri) }, onClose = vm::cancelShare)
+    // ほかのアプリから共有されたもの：新しい予定を作るか、今ある予定に添付するか
+    shared?.let { s ->
+        if (shareToExisting && s.files.isNotEmpty()) {
+            io.github.barista9409.calendar.ui.search.SearchScreen("添付先の予定を検索（空欄で今後の予定）", vm::searchAttachTargets, vm.zone,
+                onPick = { e -> shareToExisting = false; vm.attachShared(e) },
+                onClose = { shareToExisting = false; vm.cancelShare() })
+        } else ShareChoiceDialog(s,
+            onNew = { shareToExisting = false; vm.shareToNewEvent() },
+            onExisting = { shareToExisting = true },
+            onCancel = { shareToExisting = false; vm.cancelShare() })
     }
     // 添付のプレビュー（PDF・画像）
     preview?.let { p ->
@@ -389,7 +396,7 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
             // 選べるカレンダーは、メニューで表示しているものだけ（いま入っているカレンダーは非表示でも残す）
             draft = s.draft, calendars = io.github.barista9409.calendar.model.pickableCalendars(writable, hidden, s.draft.calendarId),
             loadColors = vm::eventColors,
-            onChange = vm::updateDraft, onSave = { vm.save(s.draft) }, onClose = vm::closeSheet,
+            onChange = vm::updateDraft, onSave = { vm.save(s.draft) }, onClose = vm::discardEdit,
         )
     }
 }
@@ -562,4 +569,32 @@ fun addAccountIntent(): android.content.Intent =
 @Composable
 private fun PullSync(syncing: Boolean, onRefresh: () -> Unit, modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(isRefreshing = syncing, onRefresh = onRefresh, modifier = modifier, content = content)
+}
+
+/** 共有されたものをどうするか：新しい予定を作る／今ある予定に添付／やめる */
+@Composable
+internal fun ShareChoiceDialog(
+    s: io.github.barista9409.calendar.ui.CalendarViewModel.Shared,
+    onNew: () -> Unit, onExisting: () -> Unit, onCancel: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(if (s.files.isEmpty()) "共有された内容で予定を作成" else "共有されたファイル（${s.files.size} 件）") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                s.files.take(5).forEach { Text("・" + it.name, fontSize = 14.sp, maxLines = 1) }
+                if (s.files.size > 5) Text("ほか ${s.files.size - 5} 件", fontSize = 13.sp)
+                s.subject?.let { Text("件名：$it", fontSize = 13.sp, maxLines = 2) }
+                if (s.files.isNotEmpty()) Text("新しい予定に付けるか、今ある予定に添付します。ファイルは Google ドライブに保存されます。",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onNew) { Text("新しい予定を作る") } },
+        dismissButton = {
+            Row {
+                androidx.compose.material3.TextButton(onClick = onCancel) { Text("やめる") }
+                if (s.files.isNotEmpty()) androidx.compose.material3.TextButton(onClick = onExisting) { Text("今ある予定に添付") }
+            }
+        },
+    )
 }

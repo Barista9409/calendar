@@ -398,10 +398,49 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- 他のアプリからの共有 ----
-    private val _shareUri = MutableStateFlow<android.net.Uri?>(null)
-    val shareUri: StateFlow<android.net.Uri?> = _shareUri.asStateFlow()
-    fun startShare(uri: android.net.Uri) { _shareUri.value = uri }
-    fun cancelShare() { _shareUri.value = null }
+    // ---------------- ほかのアプリからの共有 ----------------
+
+    /** 共有されたもの（ファイルはアプリ専用の場所に写したもの）。件名・本文は新しい予定の名前・説明に使う */
+    data class Shared(val files: List<io.github.barista9409.calendar.model.PendingFile>, val subject: String?, val text: String?)
+
+    private val _shared = MutableStateFlow<Shared?>(null)
+    val shared: StateFlow<Shared?> = _shared.asStateFlow()
+
+    /** 共有を受け取った。ファイルはすぐ写す（共有の読み取り許可は一時的なので） */
+    fun startShare(uris: List<android.net.Uri>, subject: String? = null, text: String? = null) {
+        viewModelScope.launch {
+            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.mapNotNull { io.github.barista9409.calendar.util.SharedFiles.copy(getApplication(), it) }
+            }
+            if (uris.isNotEmpty() && files.isEmpty()) { _messages.tryEmit(UiMessage.Info("共有されたファイルを読み込めませんでした")); return@launch }
+            if (files.isEmpty() && subject.isNullOrBlank() && text.isNullOrBlank()) return@launch
+            _shared.value = Shared(files, subject?.takeIf { it.isNotBlank() }, text?.takeIf { it.isNotBlank() })
+        }
+    }
+
+    /** 共有をやめる（写したファイルも消す） */
+    fun cancelShare() {
+        _shared.value?.files?.forEach { io.github.barista9409.calendar.util.CameraCapture.delete(getApplication(), android.net.Uri.parse(it.uri)) }
+        _shared.value = null
+    }
+
+    /** 共有されたファイルを付けて、新しい予定を作る（［保存］で Google ドライブに送って添付） */
+    fun shareToNewEvent() {
+        val s = _shared.value ?: return
+        _shared.value = null
+        newEvent(title = s.subject.orEmpty())
+        val sheet = _sheet.value as? Sheet.Edit ?: return
+        // 添付には Google のカレンダーが要るので、ファイルがあれば Google の書き込めるカレンダーを選んでおく
+        val cal = if (s.files.isEmpty()) sheet.draft.calendarId else {
+            val visible = visibleCalendars.value.map { it.id }.toSet()
+            val google = writableCalendars.value.filter { it.isGoogle }
+            val cur = sheet.draft.calendarId
+            if (google.any { it.id == cur }) cur
+            else (google.firstOrNull { it.id in visible && it.isPrimary } ?: google.firstOrNull { it.id in visible } ?: google.firstOrNull())?.id ?: cur
+        }
+        _sheet.value = Sheet.Edit(sheet.draft.copy(calendarId = cal, description = s.text.orEmpty(), pendingFiles = s.files))
+        _sheetSize.value = SheetSize.FULL
+    }
 
     /** 添付できる予定（Google のカレンダーで書き込み可）。空欄なら今日から 60 日分 */
     suspend fun searchAttachTargets(q: String): List<EventInstance> {
@@ -413,10 +452,27 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         return list.filter { it.calendarId in ok }
     }
 
-    fun attachShared(e: EventInstance, uri: android.net.Uri) {
-        _shareUri.value = null
+    /** 共有されたファイルを、今ある予定に添付する（順番に 1 つずつ） */
+    fun attachShared(e: EventInstance) {
+        val s = _shared.value ?: return
+        _shared.value = null
         openEventFull(e.eventId, e.begin)
-        attach(e, uri)
+        val cal = calendarById(e.calendarId) ?: return
+        viewModelScope.launch {
+            var done = 0
+            for ((i, f) in s.files.withIndex()) {
+                _uploading.value = 0f
+                try {
+                    attachments.attach(cal, e, android.net.Uri.parse(f.uri)) { p -> _uploading.value = (i + p) / s.files.size }
+                    done++
+                } catch (ex: Exception) {
+                    _messages.tryEmit(UiMessage.Info("「${f.name}」を添付できませんでした：${ex.message}"))
+                }
+            }
+            _uploading.value = null
+            if (done > 0) _messages.tryEmit(UiMessage.Info("$done 件のファイルを添付しました"))
+            if ((sheet.value as? Sheet.Edit) == null) loadAttachments(e)
+        }
     }
 
     /** ウィジェットや通知から：その予定を全画面で開く */
@@ -432,6 +488,14 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun closeSheet() { _sheet.value = null; _sheetSize.value = SheetSize.HALF }
+
+    /** 入力画面を保存せずに閉じる：撮った写真・写しておいた共有ファイルは使わないので消す */
+    fun discardEdit() {
+        (_sheet.value as? Sheet.Edit)?.draft?.pendingFiles?.forEach {
+            io.github.barista9409.calendar.util.CameraCapture.delete(getApplication(), android.net.Uri.parse(it.uri))
+        }
+        closeSheet()
+    }
 
     private fun defaultCalendarId(): Long? {
         val writable = writableCalendars.value

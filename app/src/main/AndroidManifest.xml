@@ -32,9 +32,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- 他のアプリから共有されたファイルを予定に添付 -->
-            <intent-filter android:label="予定に添付">
+            <!-- 他のアプリから共有されたファイル（1 つ／複数）・文字を、新しい予定や今ある予定に添付 -->
+            <intent-filter android:label="予定に追加">
                 <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter android:label="予定に追加">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>

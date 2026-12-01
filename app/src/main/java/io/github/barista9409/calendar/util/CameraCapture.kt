@@ -31,14 +31,15 @@ object CameraCapture {
         return FileProvider.getUriForFile(context, context.packageName + ".files", file)
     }
 
-    /** このアプリが撮った写真か */
+    /** このアプリが撮った写真・写しておいた共有ファイルか */
     fun isOurs(context: Context, uri: Uri): Boolean =
-        uri.authority == context.packageName + ".files" && uri.pathSegments.contains("camera")
+        uri.authority == context.packageName + ".files" && (uri.pathSegments.contains("camera") || uri.pathSegments.contains("shared"))
 
-    /** 添付が終わった・やめた写真を消す */
+    /** 添付が終わった・やめた写真（共有ファイルの写し）を消す */
     fun delete(context: Context, uri: Uri) {
         if (!isOurs(context, uri)) return
-        uri.lastPathSegment?.let { runCatching { File(File(context.filesDir, DIR), it).delete() } }
+        val dir = if (uri.pathSegments.contains("shared")) SharedFiles.DIR else DIR
+        uri.lastPathSegment?.let { runCatching { File(File(context.filesDir, dir), it).delete() } }
     }
 }
 

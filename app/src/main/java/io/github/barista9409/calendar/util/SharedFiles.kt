@@ -60,19 +60,45 @@ object SharedFiles {
         return if (looksLikeFileName(s)) s.substringBeforeLast('.') else s
     }
 
+    /** ダウンロードの結果：file（ファイルだった）／webPage（ウェブページだった）／error（受け取れなかった理由） */
+    data class Download(val file: PendingFile? = null, val webPage: Boolean = false, val error: String? = null)
+
     /**
-     * リンク先がファイルならダウンロードして写す（ウェブページなら null）。
+     * 期限つきのリンク（Amazon S3 の署名つき URL：X-Amz-Date と X-Amz-Expires）が切れているか。
+     * 学校の連絡アプリなどはこの形のリンクを共有し、15 分ほどで切れる。
+     */
+    fun expired(url: String, now: java.time.Instant = java.time.Instant.now()): Boolean {
+        val u = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+        val q = u.rawQuery.orEmpty().split('&').mapNotNull { p ->
+            val i = p.indexOf('='); if (i <= 0) null else p.substring(0, i).lowercase() to p.substring(i + 1)
+        }.toMap()
+        val date = q["x-amz-date"] ?: return false
+        val secs = q["x-amz-expires"]?.toLongOrNull() ?: return false
+        val issued = runCatching {
+            java.time.LocalDateTime.parse(date, java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'"))
+                .toInstant(java.time.ZoneOffset.UTC)
+        }.getOrNull() ?: return false
+        return now.isAfter(issued.plusSeconds(secs))
+    }
+
+    /**
+     * リンク先がファイルならダウンロードして写す。
      * こうしたリンクは数分で切れることが多いので、共有を受け取ったらすぐに呼ぶ。
      */
-    fun download(context: Context, url: String, nameHint: String?, maxBytes: Long = 50L * 1024 * 1024): PendingFile? = runCatching {
-        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
-        }
-        try {
-            if (conn.responseCode !in 200..299) return null
+    fun download(context: Context, url: String, nameHint: String?, maxBytes: Long = 50L * 1024 * 1024): Download {
+        if (expired(url)) return Download(error = "リンクの有効期限が切れています")
+        val conn = runCatching {
+            (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+            }
+        }.getOrElse { return Download(error = "リンクを開けませんでした") }
+        return try {
+            val code = conn.responseCode
+            if (code == 403 || code == 410) return Download(error = "リンクの有効期限が切れているか、見る権限がありません（$code）")
+            if (code !in 200..299) return Download(error = "ダウンロードできませんでした（$code）")
             val mime = conn.contentType?.substringBefore(';')?.trim()
             // ウェブページはファイルとして扱わない（説明にリンクを残す）
-            if (mime != null && mime.startsWith("text/html")) return null
+            if (mime != null && mime.startsWith("text/html")) return Download(webPage = true)
             val fromHeader = conn.getHeaderField("Content-Disposition")?.let {
                 Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1)?.let { n -> runCatching { java.net.URLDecoder.decode(n, "UTF-8") }.getOrDefault(n) }
             }
@@ -87,15 +113,17 @@ object SharedFiles {
                     while (true) {
                         val n = input.read(buf); if (n < 0) break
                         total += n
-                        if (total > maxBytes) { o.close(); out.delete(); return null }
+                        if (total > maxBytes) { o.close(); out.delete(); return Download(error = "ファイルが大きすぎます（50MB まで）") }
                         o.write(buf, 0, n)
                     }
                 }
             }
             val local = FileProvider.getUriForFile(context, context.packageName + ".files", out)
-            PendingFile(local.toString(), out.name)
+            Download(file = PendingFile(local.toString(), out.name))
+        } catch (e: Exception) {
+            Download(error = "ダウンロードできませんでした（通信を確認してください）")
         } finally { conn.disconnect() }
-    }.getOrNull()
+    }
 
     /** 1 つ写す。読めなければ null */
     fun copy(context: Context, uri: Uri): PendingFile? = runCatching {

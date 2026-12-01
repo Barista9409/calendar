@@ -401,7 +401,9 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- ほかのアプリからの共有 ----------------
 
     /** 共有されたもの（ファイルはアプリ専用の場所に写したもの）。件名・本文は新しい予定の名前・説明に使う */
-    data class Shared(val files: List<io.github.barista9409.calendar.model.PendingFile>, val subject: String?, val text: String?)
+    data class Shared(val files: List<io.github.barista9409.calendar.model.PendingFile>, val subject: String?, val text: String?,
+                      /** リンク先のファイルを受け取れなかった理由（画面に出す） */
+                      val problem: String? = null)
 
     private val _shared = MutableStateFlow<Shared?>(null)
     val shared: StateFlow<Shared?> = _shared.asStateFlow()
@@ -415,21 +417,27 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (uris.isNotEmpty() && files.isEmpty()) { _messages.tryEmit(UiMessage.Info("共有されたファイルを読み込めませんでした")); return@launch }
             var body = text
+            var problem: String? = null
             // ファイルの代わりにダウンロード用のリンクを共有するアプリ向け：リンク先がファイルなら、すぐダウンロードして添付にする
             val link = if (uris.isEmpty()) SF.linkOnly(text) else null
             if (link != null) {
                 _messages.tryEmit(UiMessage.Info("共有されたファイルを受け取っています…"))
                 val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SF.download(getApplication(), link, subject) }
-                if (got != null) {
-                    files = listOf(got)
-                    body = text?.replace(link, "")?.trim()   // 数分で切れる使い捨てのリンクは説明に残さない
-                } else if (SF.looksLikeFileName(subject)) {
-                    _messages.tryEmit(UiMessage.Info("ファイルをダウンロードできませんでした。リンクを説明に入れておきます"))
+                when {
+                    got.file != null -> {
+                        files = listOf(got.file)
+                        body = text?.replace(link, "")?.trim()   // 数分で切れる使い捨てのリンクは説明に残さない
+                    }
+                    got.error != null -> {
+                        problem = got.error
+                        // 受け取れなかったリンクは、もう開けないことが多いので説明には残さない
+                        if (SF.looksLikeFileName(subject)) body = text?.replace(link, "")?.trim()
+                    }
                 }
             }
-            if (files.isEmpty() && subject.isNullOrBlank() && body.isNullOrBlank()) return@launch
+            if (files.isEmpty() && subject.isNullOrBlank() && body.isNullOrBlank() && problem == null) return@launch
             val title = SF.titleFrom(subject)
-            _shared.value = Shared(files, title.takeIf { it.isNotBlank() }, body?.takeIf { it.isNotBlank() })
+            _shared.value = Shared(files, title.takeIf { it.isNotBlank() }, body?.takeIf { it.isNotBlank() }, problem)
         }
     }
 

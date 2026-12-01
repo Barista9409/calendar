@@ -110,9 +110,10 @@ class ShareToEventTest {
                     val line = conn.getInputStream().bufferedReader().readLine().orEmpty()
                     val path = line.split(" ").getOrNull(1).orEmpty()
                     val (type, body) = if (path.startsWith("/file/")) "application/pdf" to "%PDF-1.4 test" else "text/html; charset=utf-8" to "<html>news</html>"
+                    val status = if (path.startsWith("/denied")) "403 Forbidden" else "200 OK"
                     val bytes = body.toByteArray()
                     conn.getOutputStream().apply {
-                        write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write("HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                         write(bytes); flush()
                     }
                 }
@@ -159,5 +160,35 @@ class ShareToEventTest {
         assertNull(SharedFiles.linkOnly("リンクなし"))
         assertEquals("音楽集会延期通知", SharedFiles.titleFrom("音楽集会延期通知.pdf"))
         assertEquals("ver.2 のお知らせ", SharedFiles.titleFrom("ver.2 のお知らせ"))
+    }
+
+    @Test fun expiredLinkIsExplained() {
+        // 期限切れのリンク（発行 2026-12-01 08:42:48 UTC、15 分）は、ダウンロードせずに理由を出す
+        val url = "https://x.example/a.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Date=20261201T084248Z&X-Amz-Expires=900&X-Amz-Signature=z"
+        assertTrue(SharedFiles.expired(url, java.time.Instant.parse("2026-12-01T09:23:00Z")))
+        assertFalse(SharedFiles.expired(url, java.time.Instant.parse("2026-12-01T08:50:00Z")))
+        assertFalse(SharedFiles.expired("https://x.example/a.pdf", java.time.Instant.now()))
+        val vm = CalendarViewModel(app)
+        vm.startShare(emptyList(), subject = "音楽集会延期通知.pdf", text = url)
+        waitFor { vm.shared.value != null }
+        val s = vm.shared.value!!
+        assertTrue(s.files.isEmpty())
+        assertTrue(s.problem!!.contains("有効期限"))
+        assertNull(s.text)   // 開けないリンクは説明に残さない
+    }
+
+    @Test fun deniedLinkIsExplained() {
+        TinyServer().use { srv ->
+            val vm = CalendarViewModel(app)
+            vm.startShare(emptyList(), subject = "プリント.pdf", text = "http://127.0.0.1:${srv.port}/denied/a.pdf")
+            waitFor { vm.shared.value != null }
+            assertTrue(vm.shared.value!!.problem!!.contains("403"))
+        }
+    }
+
+    @Test fun choiceDialogShowsProblem() {
+        val s = CalendarViewModel.Shared(emptyList(), "音楽集会延期通知", null, problem = "リンクの有効期限が切れています")
+        rule.setContent { CalendarTheme { ShareChoiceDialog(s, onNew = {}, onExisting = {}, onCancel = {}) } }
+        rule.onNodeWithText("ファイルを受け取れませんでした：リンクの有効期限が切れています").assertExists()
     }
 }

@@ -585,6 +585,14 @@ internal fun ShareChoiceDialog(
                 s.files.take(5).forEach { Text("・" + it.name, fontSize = 14.sp, maxLines = 1) }
                 if (s.files.size > 5) Text("ほか ${s.files.size - 5} 件", fontSize = 13.sp)
                 s.subject?.let { Text("件名：$it", fontSize = 13.sp, maxLines = 2) }
+                // リンク先のファイルを受け取れなかったとき：理由と、どうすればよいか
+                s.problem?.let {
+                    Text("ファイルを受け取れませんでした：$it", fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 6.dp))
+                    Text("共有元のアプリでファイルを開き直してから、すぐに共有してください。" +
+                        "または、ファイルをいったん端末に保存して、「ファイル」アプリから共有してください。",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (s.files.isNotEmpty()) Text("新しい予定に付けるか、今ある予定に添付します。ファイルは Google ドライブに保存されます。",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }

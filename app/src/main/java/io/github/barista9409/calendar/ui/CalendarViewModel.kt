@@ -409,12 +409,27 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     /** 共有を受け取った。ファイルはすぐ写す（共有の読み取り許可は一時的なので） */
     fun startShare(uris: List<android.net.Uri>, subject: String? = null, text: String? = null) {
         viewModelScope.launch {
-            val files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                uris.mapNotNull { io.github.barista9409.calendar.util.SharedFiles.copy(getApplication(), it) }
+            val SF = io.github.barista9409.calendar.util.SharedFiles
+            var files = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                uris.mapNotNull { SF.copy(getApplication(), it) }
             }
             if (uris.isNotEmpty() && files.isEmpty()) { _messages.tryEmit(UiMessage.Info("共有されたファイルを読み込めませんでした")); return@launch }
-            if (files.isEmpty() && subject.isNullOrBlank() && text.isNullOrBlank()) return@launch
-            _shared.value = Shared(files, subject?.takeIf { it.isNotBlank() }, text?.takeIf { it.isNotBlank() })
+            var body = text
+            // ファイルの代わりにダウンロード用のリンクを共有するアプリ向け：リンク先がファイルなら、すぐダウンロードして添付にする
+            val link = if (uris.isEmpty()) SF.linkOnly(text) else null
+            if (link != null) {
+                _messages.tryEmit(UiMessage.Info("共有されたファイルを受け取っています…"))
+                val got = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SF.download(getApplication(), link, subject) }
+                if (got != null) {
+                    files = listOf(got)
+                    body = text?.replace(link, "")?.trim()   // 数分で切れる使い捨てのリンクは説明に残さない
+                } else if (SF.looksLikeFileName(subject)) {
+                    _messages.tryEmit(UiMessage.Info("ファイルをダウンロードできませんでした。リンクを説明に入れておきます"))
+                }
+            }
+            if (files.isEmpty() && subject.isNullOrBlank() && body.isNullOrBlank()) return@launch
+            val title = SF.titleFrom(subject)
+            _shared.value = Shared(files, title.takeIf { it.isNotBlank() }, body?.takeIf { it.isNotBlank() })
         }
     }
 

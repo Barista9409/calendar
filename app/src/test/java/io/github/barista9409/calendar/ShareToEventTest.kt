@@ -98,4 +98,66 @@ class ShareToEventTest {
         rule.onNodeWithText("新しい予定を作る").performClick()
         assertEquals("new", picked)
     }
+
+    /** テスト用の小さなウェブサーバー（/file/… は PDF、/page はウェブページを返す） */
+    private class TinyServer : AutoCloseable {
+        private val socket = java.net.ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+        val port get() = socket.localPort
+        private val thread = Thread {
+            while (!socket.isClosed) {
+                val c = runCatching { socket.accept() }.getOrNull() ?: break
+                c.use { conn ->
+                    val line = conn.getInputStream().bufferedReader().readLine().orEmpty()
+                    val path = line.split(" ").getOrNull(1).orEmpty()
+                    val (type, body) = if (path.startsWith("/file/")) "application/pdf" to "%PDF-1.4 test" else "text/html; charset=utf-8" to "<html>news</html>"
+                    val bytes = body.toByteArray()
+                    conn.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(bytes); flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        override fun close() { socket.close() }
+    }
+
+    @Test fun linkToFileIsDownloadedAndAttached() {
+        // 学校のアプリのように、件名＝ファイル名、本文＝期限つきのダウンロード用リンク、で共有されたとき
+        TinyServer().use { srv ->
+            val url = "http://127.0.0.1:${srv.port}/file/abc123.pdf?X-Amz-Expires=900&X-Amz-Signature=xyz"
+            val vm = CalendarViewModel(app)
+            vm.startShare(emptyList(), subject = "音楽集会延期通知.pdf", text = url)
+            waitFor { vm.shared.value != null }
+            val s = vm.shared.value!!
+            assertEquals(listOf("音楽集会延期通知.pdf"), s.files.map { it.name })
+            assertEquals("%PDF-1.4 test", File(File(app.filesDir, SharedFiles.DIR), "音楽集会延期通知.pdf").readText())
+            vm.shareToNewEvent()
+            val d = (vm.sheet.value as Sheet.Edit).draft
+            assertEquals("音楽集会延期通知", d.title)       // 拡張子は外す
+            assertEquals("", d.description)                // 使い捨てのリンクは説明に残さない
+            assertEquals(1, d.pendingFiles.size)
+            vm.discardEdit()
+        }
+    }
+
+    @Test fun linkToWebPageStaysAsText() {
+        TinyServer().use { srv ->
+            val url = "http://127.0.0.1:${srv.port}/page"
+            val vm = CalendarViewModel(app)
+            vm.startShare(emptyList(), subject = "お知らせ", text = url)
+            waitFor { vm.shared.value != null }
+            val s = vm.shared.value!!
+            assertTrue(s.files.isEmpty())
+            assertEquals(url, s.text)
+        }
+    }
+
+    @Test fun linkHelpers() {
+        assertEquals("https://a.example/x.pdf?y=1", SharedFiles.linkOnly("  https://a.example/x.pdf?y=1 "))
+        assertEquals("https://a.example/x", SharedFiles.linkOnly("見てね https://a.example/x"))
+        assertNull(SharedFiles.linkOnly("明日の持ち物は上履きと体操服、それから水筒です。詳しくは https://a.example/x を見てください"))
+        assertNull(SharedFiles.linkOnly("リンクなし"))
+        assertEquals("音楽集会延期通知", SharedFiles.titleFrom("音楽集会延期通知.pdf"))
+        assertEquals("ver.2 のお知らせ", SharedFiles.titleFrom("ver.2 のお知らせ"))
+    }
 }

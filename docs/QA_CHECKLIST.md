@@ -71,4 +71,5 @@
 | 63 | 予定の入力画面のカレンダー選択に、メニューで非表示にしたカレンダーが出る | 自動：CalendarPickerTest（非表示は出さない。いまの予定が入っているカレンダーだけは残す）。目視：CalendarScreen から EventEditScreen に pickableCalendars を渡す |
 | 64 | その場で写真を撮って添付したい | 自動：CalendarPickerTest.editorHasTakePhoto / eventDetailHasTakePhoto / photoFileName / photoUriIsOursAndDeletable。目視：入力画面「写真を撮って添付」（保存でアップロード）、予定の詳細［写真を撮る］（すぐアップロード）。カメラアプリ（TakePicture）を使うのでカメラ権限は宣言しない（宣言すると許可が要る）。写真は filesDir/attachments/camera に保存し、ドライブに送れたら消す。キャンセル時も消す。カメラアプリが無ければ知らせる |
 | 65 | ほかのアプリの共有から、ファイルを付けた新しい予定を作りたい | 自動：ShareToEventTest（新しい予定に付く・件名と本文が予定名と説明に入る・やめる／保存せず閉じると写しを消す・ファイル名・選ぶダイアログ）。目視：共有（1 つ／複数）で「新しい予定を作る／今ある予定に添付／やめる」。新しい予定は Google の書き込めるカレンダーを選んでおく。受け取ったファイルは filesDir/attachments/shared に写し、送れたら消す |
+| 66 | PDF を共有したのに添付されない（ファイルではなく、件名＝ファイル名・本文＝期限つきのダウンロード用リンクで共有するアプリがある） | 自動：ShareToEventTest.linkToFileIsDownloadedAndAttached / linkToWebPageStaysAsText / linkHelpers。目視：本文がリンクだけなら受け取ってすぐダウンロード（ウェブページは除く、50MB まで）。予定名は拡張子を外したファイル名、リンクは説明に残さない。ダウンロードできなければ知らせてリンクを説明に入れる |
 作業環境のビルドと単体テストが成功し、上の目視項目を確認してからリリースする。

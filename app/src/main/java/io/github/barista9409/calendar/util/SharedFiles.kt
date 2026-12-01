@@ -39,6 +39,64 @@ object SharedFiles {
         return f
     }
 
+    /**
+     * 共有の本文がリンク 1 つだけなら、そのリンク（ほかの文字がほとんど無いとき）。
+     * 学校や会社のアプリには、ファイルそのものではなく、ファイル名（件名）とダウンロード用のリンク（本文）を共有するものがある。
+     */
+    fun linkOnly(text: String?): String? {
+        val t = text?.trim().orEmpty()
+        val m = Regex("https?://\\S+").find(t) ?: return null
+        val rest = t.removeRange(m.range).trim()
+        return if (rest.length <= 20) m.value else null
+    }
+
+    /** ファイル名らしい件名（拡張子つき）か */
+    fun looksLikeFileName(s: String?): Boolean =
+        s != null && Regex("(?i)\\.(pdf|jpe?g|png|gif|heic|webp|docx?|xlsx?|pptx?|txt|csv|zip)$").containsMatchIn(s.trim())
+
+    /** 予定名：ファイル名なら拡張子を外す（「音楽集会延期通知.pdf」→「音楽集会延期通知」） */
+    fun titleFrom(subject: String?): String {
+        val s = subject?.trim().orEmpty()
+        return if (looksLikeFileName(s)) s.substringBeforeLast('.') else s
+    }
+
+    /**
+     * リンク先がファイルならダウンロードして写す（ウェブページなら null）。
+     * こうしたリンクは数分で切れることが多いので、共有を受け取ったらすぐに呼ぶ。
+     */
+    fun download(context: Context, url: String, nameHint: String?, maxBytes: Long = 50L * 1024 * 1024): PendingFile? = runCatching {
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 30_000; instanceFollowRedirects = true
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            val mime = conn.contentType?.substringBefore(';')?.trim()
+            // ウェブページはファイルとして扱わない（説明にリンクを残す）
+            if (mime != null && mime.startsWith("text/html")) return null
+            val fromHeader = conn.getHeaderField("Content-Disposition")?.let {
+                Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1)?.let { n -> runCatching { java.net.URLDecoder.decode(n, "UTF-8") }.getOrDefault(n) }
+            }
+            val fromPath = android.net.Uri.parse(url).lastPathSegment
+            val name = nameHint?.takeIf { looksLikeFileName(it) } ?: fromHeader ?: fromPath
+            val dir = File(context.filesDir, DIR).apply { mkdirs() }
+            val out = unique(dir, safeName(name, mime))
+            var total = 0L
+            conn.inputStream.use { input ->
+                out.outputStream().use { o ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf); if (n < 0) break
+                        total += n
+                        if (total > maxBytes) { o.close(); out.delete(); return null }
+                        o.write(buf, 0, n)
+                    }
+                }
+            }
+            val local = FileProvider.getUriForFile(context, context.packageName + ".files", out)
+            PendingFile(local.toString(), out.name)
+        } finally { conn.disconnect() }
+    }.getOrNull()
+
     /** 1 つ写す。読めなければ null */
     fun copy(context: Context, uri: Uri): PendingFile? = runCatching {
         val cr = context.contentResolver

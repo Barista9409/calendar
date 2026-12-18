@@ -169,12 +169,30 @@ fun SyncScreen(onBack: () -> Unit, autoFix: Boolean = false, vm: CalendarsViewMo
     val snackbar = remember { SnackbarHostState() }
     var trouble by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
-    // 初回の案内から来たときは、すぐにオンにするか聞く
-    LaunchedEffect(autoFix, summary) { if (autoFix && summary?.kind == SyncSummary.Kind.MASTER_OFF) vm.summaryAction() }
+    // 初回の案内から来たときは、すぐに直す（スマホ全体のオン／アカウントの確認／カレンダー同期のオン）
+    var autoDone by remember { mutableStateOf(false) }
+    LaunchedEffect(autoFix, summary) {
+        val k = summary?.kind
+        if (autoFix && !autoDone && k != null && k in setOf(SyncSummary.Kind.MASTER_OFF, SyncSummary.Kind.CHECK, SyncSummary.Kind.STOPPED)) {
+            autoDone = true; vm.summaryAction()
+        }
+    }
     fun openAccountSettings(@Suppress("UNUSED_PARAMETER") account: String) {
         // スマホの「アカウント」の一覧を開く（アカウントを指定して開く呼び出しは、Android の版によっては何も開かないため）
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) }
             .onFailure { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } }
+    }
+    // アカウントを選ぶ画面（Android 標準）・スマホの設定を開く
+    val fixStep by vm.fixStep.collectAsStateWithLifecycle()
+    val chooser = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { vm.chosen() }
+    LaunchedEffect(fixStep) {
+        when (val st = fixStep) {
+            is CalendarsViewModel.FixStep.Choose ->
+                runCatching { chooser.launch(context.container.sync.chooseAccountIntent(st.account)) }.onFailure { vm.chosen() }
+            CalendarsViewModel.FixStep.OpenSettings -> { openAccountSettings(""); vm.settingsOpened() }
+            null -> {}
+        }
     }
 
     Scaffold(

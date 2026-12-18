@@ -63,6 +63,10 @@ data class SyncFacts(
     val lastSyncAt: Long,
     /** 最後に同期を頼んだ時刻 */
     val lastRequestAt: Long,
+    /** アプリから見えるのに、カレンダー同期がオフのままのアカウント（自動でオンにできなかった） */
+    val stopped: List<String> = emptyList(),
+    /** このアプリから見えないアカウント（同期の状態を確かめられない・オンにできない） */
+    val invisible: List<String> = emptyList(),
 )
 
 /** 「最後の同期：今日 18:47」 */
@@ -81,10 +85,10 @@ fun lastSyncLine(lastSyncAt: Long, today: LocalDate = LocalDate.now(), zone: Zon
 
 /** 同期画面の一番上に出す 1 枚 */
 data class SyncSummary(val kind: Kind, val title: String, val sub: String, val action: String, val last: String = "") {
-    enum class Kind { OK, SYNCING, PENDING, STUCK, MASTER_OFF }
+    enum class Kind { OK, SYNCING, PENDING, STUCK, MASTER_OFF, STOPPED, CHECK }
 
-    /** 赤い警告にするか */
-    val isError: Boolean get() = kind == Kind.STUCK || kind == Kind.MASTER_OFF
+    /** 赤い警告にするか（押して直すもの） */
+    val isError: Boolean get() = kind == Kind.STUCK || kind == Kind.MASTER_OFF || kind == Kind.STOPPED || kind == Kind.CHECK
 
     companion object {
         /** これより長く届いていない変更は「送れていない」とする */
@@ -95,6 +99,10 @@ data class SyncSummary(val kind: Kind, val title: String, val sub: String, val a
             return when {
                 !f.masterOn -> SyncSummary(Kind.MASTER_OFF, "自動同期がオフです",
                     "スマホ全体の自動同期がオフのため、Google カレンダーの変更が自動では届きません", "オンにする", last)
+                f.stopped.isNotEmpty() -> SyncSummary(Kind.STOPPED, "同期が止まっています",
+                    f.stopped.joinToString("、") + " のカレンダー同期がオフです。このままでは Google の変更が届きません", "直す", last)
+                f.invisible.isNotEmpty() -> SyncSummary(Kind.CHECK, "アカウントの確認が必要です",
+                    f.invisible.joinToString("、") + " の同期を確かめるため、アカウントを選んでください（パスワードは不要）", "確認する", last)
                 f.running -> SyncSummary(Kind.SYNCING, "同期しています…", "", "今すぐ同期", last)
                 f.stuck > 0 -> SyncSummary(Kind.STUCK, "送れていない変更があります",
                     "${f.stuck} 件が 15 分以上 Google に届いていません", "もう一度送る", last)

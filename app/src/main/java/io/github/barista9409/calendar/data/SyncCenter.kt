@@ -201,12 +201,73 @@ class SyncCenter(private val context: Context) {
     fun lastSyncAll(): Long = sp.getLong("last_sync", 0L)
     fun lastRequestAll(): Long = googleAccounts().maxOfOrNull { lastRequestAt(it) } ?: 0L
 
+    /** アカウントの同期の様子（見えないアカウント／見えるのにオフのアカウント） */
+    data class AccountCheck(val stopped: List<String>, val invisible: List<String>)
+
+    /** 読むだけ：見えるのにカレンダー同期がオフのアカウントと、このアプリから見えないアカウント */
+    fun checkAccounts(skip: Set<String>): AccountCheck {
+        val stopped = mutableListOf<String>(); val invisible = mutableListOf<String>()
+        for (a in googleAccounts().filter { it !in skip }) {
+            if (!hasAccess(a)) { invisible += a; continue }
+            val on = runCatching { ContentResolver.getSyncAutomatically(acc(a), auth) }.getOrDefault(true)
+            val syncable = runCatching { ContentResolver.getIsSyncable(acc(a), auth) }.getOrDefault(1)
+            if (SyncProgress.accountNeedsFix(on, syncable)) stopped += a
+        }
+        return AccountCheck(stopped, invisible)
+    }
+
+    /**
+     * アプリを開いたときに呼ぶ：見えるアカウントのカレンダー同期がオフなら、自動でオンにして同期を頼む
+     * （スマホの設定の「アカウントの同期」→「Google カレンダー」と同じ）。オンにしたアカウントは、あとで一度だけ知らせる。
+     */
+    @Synchronized fun ensureAccountSync(skip: Set<String>): AccountCheck {
+        val before = checkAccounts(skip)
+        val fixed = mutableListOf<String>()
+        for (a in before.stopped) {
+            runCatching { if (ContentResolver.getIsSyncable(acc(a), auth) == 0) ContentResolver.setIsSyncable(acc(a), auth, 1) }
+            runCatching { ContentResolver.setSyncAutomatically(acc(a), auth, true) }
+            val on = runCatching { ContentResolver.getSyncAutomatically(acc(a), auth) }.getOrDefault(false)
+            val syncable = runCatching { ContentResolver.getIsSyncable(acc(a), auth) }.getOrDefault(0)
+            if (!SyncProgress.accountNeedsFix(on, syncable)) {
+                fixed += a
+                runCatching { ContentResolver.requestSync(acc(a), auth, extras(false)) }
+            }
+        }
+        if (fixed.isNotEmpty()) {
+            val prev = sp.getStringSet("fixed_notice", emptySet()).orEmpty()
+            sp.edit().putStringSet("fixed_notice", prev + fixed).apply()
+            begin(false)
+        }
+        return AccountCheck(before.stopped - fixed.toSet(), before.invisible)
+    }
+
+    /** 「アカウントを選んで」と一度案内したアカウント（同じアカウントで何度も聞かない） */
+    fun setupAsked(): Set<String> = sp.getStringSet("setup_asked", emptySet()).orEmpty()
+    fun markSetupAsked(accounts: Collection<String>) {
+        sp.edit().putStringSet("setup_asked", setupAsked() + accounts).apply()
+    }
+
+    /** 自動でオンにしたアカウント（知らせたら消す） */
+    fun consumeFixedNotice(): List<String> {
+        val s = sp.getStringSet("fixed_notice", emptySet()).orEmpty().toList()
+        if (s.isNotEmpty()) sp.edit().remove("fixed_notice").apply()
+        return s
+    }
+
+    /** アカウントを見えるようにする画面（Android 標準の「アカウントの選択」。パスワードの入力はない） */
+    fun chooseAccountIntent(account: String): android.content.Intent = AccountManager.newChooseAccountIntent(
+        acc(account), null, arrayOf(GOOGLE),
+        "このアプリで $account のカレンダーを同期できるようにします。$account を選んでください。",
+        null, null, null)
+
     /** 画面の判断に使う、実際に起きたこと */
-    fun facts(): SyncFacts {
+    fun facts(skip: Set<String> = emptySet()): SyncFacts {
         checkRemoteSync()
         val pend = pendingEdits()
         val now = System.currentTimeMillis()
+        val accounts = checkAccounts(skip)
         return SyncFacts(
+            stopped = accounts.stopped, invisible = accounts.invisible,
             masterOn = runCatching { ContentResolver.getMasterSyncAutomatically() }.getOrDefault(true),
             running = _run.value.running || calendarSyncRunning(),
             pending = pend.size,
@@ -340,6 +401,9 @@ class SyncCenter(private val context: Context) {
 
 /** 同期が終わったかの判定（テストしやすいように分けている） */
 object SyncProgress {
+    /** アカウントのカレンダー同期がオフ（自動同期オフ、または同期の対象外）か */
+    fun accountNeedsFix(autoSync: Boolean, syncable: Int): Boolean = !autoSync || syncable == 0
+
     /** 頼んだ同期を「終わった」と扱うか：動きを見て終わった、または待ち切ってこのアプリの変更がすべて届いている */
     fun finishedOk(done: Boolean, timedOut: Boolean, pending: Int): Boolean = done || (timedOut && pending == 0)
 

@@ -193,7 +193,15 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     /** アプリを開いたとき：しばらく同期していなければ同期を頼む */
     fun syncIfStale() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { getApplication<Application>().container.sync.requestIfStale() }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val c = getApplication<Application>().container
+            // 開くたびに：カレンダー同期がオフのアカウントは自動でオンにする（設定の奥を探さなくてよいように）
+            runCatching { c.sync.ensureAccountSync(c.prefs.hiddenAccounts.value) }
+            c.sync.consumeFixedNotice().takeIf { it.isNotEmpty() }?.let {
+                _messages.tryEmit(UiMessage.Info(it.joinToString("、") + " のカレンダー同期がオフだったので、オンにしました"))
+            }
+            c.sync.requestIfStale()
+        }
     }
 
     fun refresh() {

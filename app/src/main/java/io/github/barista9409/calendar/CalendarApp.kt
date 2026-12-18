@@ -33,7 +33,11 @@ class CalendarApp : Application() {
         // カレンダーが変わったら（同期で届いた変更も）ウィジェットを描き直す
         io.github.barista9409.calendar.widget.WidgetRefreshJob.schedule(this)
         // 前に開いたときから同期があったかを確かめる
-        Thread { runCatching { container.sync.checkRemoteSync() } }.start()
+        Thread {
+            runCatching { container.sync.checkRemoteSync() }
+            // カレンダー同期がオフのアカウントは自動でオンにする（ウィジェットだけ使っているときも）
+            runCatching { container.sync.ensureAccountSync(container.prefs.hiddenAccounts.value) }
+        }.start()
     }
 }
 

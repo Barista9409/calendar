@@ -108,4 +108,21 @@ class SyncStatusTest {
         assertFalse(SyncStatus.canTurnOn(base.copy(accountOn = true, syncable = 1)))
         assertFalse(SyncStatus.canTurnOn(base.copy(access = false)))   // 見えないアカウントは設定できない
     }
+
+    @Test fun stoppedAndInvisibleAccountsAreShown() {
+        // 見えるのにカレンダー同期がオフのままのアカウントは「同期が止まっています」［直す］。「同期できています」にはしない
+        val stop = SyncSummary.of(f().copy(stopped = listOf("me@example.com")))
+        assertEquals(SyncSummary.Kind.STOPPED, stop.kind); assertTrue(stop.isError); assertEquals("直す", stop.action)
+        assertTrue(stop.sub.contains("me@example.com"))
+        // 見えないアカウントは「アカウントの確認が必要です」［確認する］
+        val check = SyncSummary.of(f().copy(invisible = listOf("me@example.com")))
+        assertEquals(SyncSummary.Kind.CHECK, check.kind); assertTrue(check.isError); assertEquals("確認する", check.action)
+        // スマホ全体のオフがいちばん先
+        assertEquals(SyncSummary.Kind.MASTER_OFF, SyncSummary.of(f(master = false).copy(stopped = listOf("a"))).kind)
+        // 同期の対象外（0）や自動同期オフは「直す」対象
+        val P = io.github.barista9409.calendar.data.SyncProgress
+        assertTrue(P.accountNeedsFix(autoSync = false, syncable = 1))
+        assertTrue(P.accountNeedsFix(autoSync = true, syncable = 0))
+        assertFalse(P.accountNeedsFix(autoSync = true, syncable = 1))
+    }
 }

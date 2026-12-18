@@ -61,7 +61,7 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
     // ※ 起動時の処理（init）は、すべての状態を用意した後、クラスの最後に置く（順番を間違えると開いた瞬間に落ちる）
 
     private suspend fun readSync() {
-        _facts.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.facts() }
+        _facts.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.facts(c.prefs.hiddenAccounts.value) }
         val uns = c.repository.unsyncedCalendars()
         _unsynced.value = uns
         val accounts = (_calendars.value.filter { it.isGoogle }.map { it.accountName } + uns.map { it.third }).distinct()
@@ -107,14 +107,49 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- まとめの 1 枚のボタン ----------------
 
-    /** まとめのボタン（オンにする／もう一度送る／今すぐ同期） */
+    /** 画面にしてほしいこと：アカウントを選んでもらう／スマホの設定を開く */
+    sealed interface FixStep {
+        data class Choose(val account: String) : FixStep
+        data object OpenSettings : FixStep
+    }
+    private val _fixStep = MutableStateFlow<FixStep?>(null)
+    val fixStep: StateFlow<FixStep?> = _fixStep.asStateFlow()
+    private var chooseQueue = ArrayDeque<String>()
+
+    /** まとめのボタン（オンにする／直す／確認する／もう一度送る／今すぐ同期） */
     fun summaryAction() {
+        val f = _facts.value
         when (summary.value?.kind) {
             SyncSummary.Kind.MASTER_OFF -> _askMaster.value = true
+            SyncSummary.Kind.STOPPED -> fixStopped()
+            SyncSummary.Kind.CHECK -> { chooseQueue = ArrayDeque(f?.invisible.orEmpty()); nextChoose() }
             SyncSummary.Kind.STUCK -> resend()
             else -> syncNow()
         }
     }
+
+    /** 同期がオフのアカウントを、このアプリからオンにする。できなければスマホの設定を開く */
+    private fun fixStopped() = run {
+        val left = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.ensureAccountSync(c.prefs.hiddenAccounts.value) }
+        readSync()
+        if (left.stopped.isEmpty()) _messages.tryEmit("カレンダー同期をオンにして、同期を始めました。1〜2 分すると予定が届きます")
+        else {
+            _messages.tryEmit("このアプリからはオンにできませんでした。開いた画面で ${left.stopped.first()} →「アカウントの同期」→「Google カレンダー」をオンにしてください")
+            _fixStep.value = FixStep.OpenSettings
+        }
+    }
+
+    private fun nextChoose() {
+        val next = chooseQueue.removeFirstOrNull()
+        if (next != null) { _fixStep.value = FixStep.Choose(next); return }
+        _fixStep.value = null
+        // 見えるようになったアカウントは、同期がオフなら自動でオンにする
+        fixStopped()
+    }
+
+    /** アカウントを選んだ（またはやめた）あと */
+    fun chosen() { _fixStep.value = null; nextChoose() }
+    fun settingsOpened() { _fixStep.value = null }
 
     fun answerMaster(ok: Boolean) {
         _askMaster.value = false

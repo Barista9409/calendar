@@ -118,28 +118,35 @@ fun CalendarScreen(vm: CalendarViewModel, onOpenUpdate: () -> Unit, onOpenSync: 
     run {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val prefs = ctx.container.prefs
-        var need by remember { mutableStateOf(false) }
+        // 案内するのは、スマホ全体の自動同期がオフのときと、このアプリから見えないアカウントが（まだ聞いていないものとして）あるとき。
+        // 見えるアカウントのカレンダー同期のオフは、聞かずに自動でオンにする
+        var need by remember { mutableStateOf<List<String>?>(null) }
+        var masterOff by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
-            if (prefs.syncSetupAsked) return@LaunchedEffect
-            need = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val sc = ctx.container.sync
-                // 案内するのは、確実に分かる「スマホ全体の自動同期がオフ」のときだけ
-                sc.googleAccounts().isNotEmpty() && !sc.facts().masterOn
+                val f = sc.facts(prefs.hiddenAccounts.value)
+                masterOff = sc.googleAccounts().isNotEmpty() && !f.masterOn && !prefs.syncSetupAsked
+                val newOnes = f.invisible.filter { it !in sc.setupAsked() }
+                need = if (masterOff || newOnes.isNotEmpty()) newOnes else null
             }
-            if (!need) prefs.syncSetupAsked = true
         }
-        if (need && prefs.notifyChoiceAsked) androidx.compose.material3.AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Google カレンダーと同期する準備") },
-            text = { Text("スマホ全体の自動同期がオフになっています。このままでは Google カレンダーの変更が自動では届きません。\n" +
-                "［準備する］を押すと、オンにするか確認します。") },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                prefs.syncSetupAsked = true; need = false; onSetupSync()
-            }) { Text("準備する") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = {
-                prefs.syncSetupAsked = true; need = false
-            }) { Text("あとで") } },
-        )
+        need?.let { accounts ->
+            if (prefs.notifyChoiceAsked) androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Google カレンダーと同期する準備") },
+                text = { Text(
+                    (if (masterOff) "スマホ全体の自動同期がオフになっています。\n" else "") +
+                    (if (accounts.isNotEmpty()) accounts.joinToString("、") + " の予定を確実に届けるため、このあと出る画面でアカウントを選んでください（パスワードの入力はありません）。\n" else "") +
+                    "［準備する］を押すと、このアプリが同期をオンにします。") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                    prefs.syncSetupAsked = true; ctx.container.sync.markSetupAsked(accounts); need = null; onSetupSync()
+                }) { Text("準備する") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = {
+                    prefs.syncSetupAsked = true; ctx.container.sync.markSetupAsked(accounts); need = null
+                }) { Text("あとで") } },
+            )
+        }
     }
     val mode by vm.viewMode.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
@@ -519,7 +526,7 @@ private fun AppDrawer(
             val run by syncCenter.run.collectAsStateWithLifecycle()
             LaunchedEffect(accounts, run.running) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val sum = io.github.barista9409.calendar.data.SyncSummary.of(syncCenter.facts())
+                    val sum = io.github.barista9409.calendar.data.SyncSummary.of(syncCenter.facts(context.container.prefs.hiddenAccounts.value))
                     problem = if (sum.isError) sum.title else null
                     lastLine = io.github.barista9409.calendar.data.lastSyncLine(syncCenter.lastSyncAll())
                 }

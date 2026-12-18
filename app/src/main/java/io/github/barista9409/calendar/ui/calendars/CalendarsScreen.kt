@@ -197,6 +197,8 @@ fun SyncScreen(onBack: () -> Unit, autoFix: Boolean = false, vm: CalendarsViewMo
                 "Google 側の変更は、届きしだい表示されます。",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
             TextButton(onClick = { trouble = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("困ったとき（詳しい状態）") }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            MissingEventFinder()
         }
     }
 
@@ -402,3 +404,65 @@ private fun CalendarSettings(c: CalendarInfo, onOpenGoogle: () -> Unit, onClose:
     }
 }
 
+
+/**
+ * 予定が出ないときに調べる：予定名で、スマホのカレンダーのデータ（このアプリの表示条件をかけない、そのまま）を探し、
+ * 入っているか・どのカレンダーか・なぜ出ないかを出す。スマホにあるカレンダーの一覧も出す。
+ */
+@Composable
+internal fun MissingEventFinder() {
+    val context = LocalContext.current
+    val prefs = context.container.prefs
+    val scheme = MaterialTheme.colorScheme
+    val D = io.github.barista9409.calendar.data.EventDiagnosis
+    var query by remember { mutableStateOf("") }
+    var searched by remember { mutableStateOf<String?>(null) }
+    var showCalendars by remember { mutableStateOf(false) }
+    val cals by androidx.compose.runtime.produceState(emptyList<io.github.barista9409.calendar.data.EventDiagnosis.RawCalendar>(), searched, showCalendars) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { D.calendars(context) }
+    }
+    val found by androidx.compose.runtime.produceState(emptyList<io.github.barista9409.calendar.data.EventDiagnosis.RawEvent>(), searched) {
+        val q = searched
+        value = if (q.isNullOrBlank()) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { D.search(context, q) }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("予定が出ないときに調べる", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text("Google カレンダーには出るのにこのアプリに出ない予定の名前を入れてください。スマホのカレンダーのデータに入っているかと、出ない理由を調べます。",
+            fontSize = 12.sp, color = scheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.weight(1f), label = { Text("予定の名前") })
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.Button(onClick = { searched = query }, enabled = query.isNotBlank()) { Text("調べる") }
+        }
+        val q = searched
+        if (!q.isNullOrBlank()) {
+            if (found.isEmpty()) {
+                Text("「$q」は、スマホのカレンダーのデータに見つかりませんでした。", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = scheme.error)
+                Text("このアプリはスマホのカレンダーのデータを表示しています。Google カレンダーアプリには出ていても、その予定がスマホのデータに" +
+                    "まだ書き込まれていないか、スマホに同期していないカレンダーに入っています。下の「スマホにあるカレンダー」に、その予定のカレンダーがあるか確かめてください。",
+                    fontSize = 12.sp, color = scheme.onSurfaceVariant)
+            }
+            found.forEach { e ->
+                val cal = cals.firstOrNull { it.id == e.calendarId }
+                val why = D.reason(e, cal, prefs.hiddenAccounts.value, prefs.hiddenCalendars.value)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(scheme.surfaceVariant).padding(10.dp)) {
+                    Text(e.title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(D.whenText(e) + "　" + (cal?.let { "${it.name}（${it.account}）" } ?: "カレンダー ${e.calendarId}"),
+                        fontSize = 12.sp, color = scheme.onSurfaceVariant)
+                    Text(why ?: "このアプリに出るはずの予定です（出ていなければ、このスクリーンショットを送ってください）",
+                        fontSize = 12.sp, color = if (why != null) scheme.error else scheme.primary)
+                }
+            }
+        }
+        TextButton(onClick = { showCalendars = !showCalendars }) { Text(if (showCalendars) "スマホにあるカレンダーを閉じる" else "スマホにあるカレンダーを見る") }
+        if (showCalendars) cals.groupBy { it.account to it.accountType }.forEach { (acc, list) ->
+            Text("${acc.first}（${if (acc.second == "com.google") "Google" else acc.second}）", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            list.forEach { c ->
+                Text("・${c.name}　" + (if (c.syncEvents) "同期している" else "同期していない") +
+                    (if (c.id in prefs.hiddenCalendars.value) "・メニューでオフ" else "") +
+                    (if (c.account in prefs.hiddenAccounts.value) "・このアプリで使わないアカウント" else ""),
+                    fontSize = 12.sp, color = if (c.syncEvents) scheme.onSurface else scheme.error)
+            }
+        }
+    }
+}

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.github.barista9409.calendar.ui.CalendarScreen
 import io.github.barista9409.calendar.ui.CalendarViewModel
 import io.github.barista9409.calendar.ui.calendars.CalendarsScreen
@@ -42,7 +43,11 @@ class ScreenRenderTest {
         rule.waitForIdle()
         // まとめの 1 枚：ボタンの右に最後の同期の日時（テスト環境ではスマホ全体の自動同期がオフ扱いなので［オンにする］）
         rule.waitUntil(5_000) { rule.onAllNodesWithText("最後の同期", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("困ったとき（詳しい状態）").performClick()
+        // 予定が出ないときに調べる（予定名で探す・スマホにあるカレンダー）
+        rule.onNodeWithText("予定が出ないときに調べる").assertExists()
+        rule.onNodeWithText("スマホにあるカレンダーを見る").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("困ったとき（詳しい状態）").performScrollTo().performClick()
         rule.waitForIdle()
     }
 

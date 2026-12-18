@@ -116,26 +116,14 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
     val fixStep: StateFlow<FixStep?> = _fixStep.asStateFlow()
     private var chooseQueue = ArrayDeque<String>()
 
-    /** まとめのボタン（オンにする／直す／確認する／もう一度送る／今すぐ同期） */
+    /** まとめのボタン（オンにする／確認する／もう一度送る／今すぐ同期） */
     fun summaryAction() {
         val f = _facts.value
         when (summary.value?.kind) {
             SyncSummary.Kind.MASTER_OFF -> _askMaster.value = true
-            SyncSummary.Kind.STOPPED -> fixStopped()
             SyncSummary.Kind.CHECK -> { chooseQueue = ArrayDeque(f?.invisible.orEmpty()); nextChoose() }
             SyncSummary.Kind.STUCK -> resend()
             else -> syncNow()
-        }
-    }
-
-    /** 同期がオフのアカウントを、このアプリからオンにする。できなければスマホの設定を開く */
-    private fun fixStopped() = run {
-        val left = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.ensureAccountSync(c.prefs.hiddenAccounts.value) }
-        readSync()
-        if (left.stopped.isEmpty()) _messages.tryEmit("カレンダー同期をオンにして、同期を始めました。1〜2 分すると予定が届きます")
-        else {
-            _messages.tryEmit("このアプリからはオンにできませんでした。開いた画面で ${left.stopped.first()} →「アカウントの同期」→「Google カレンダー」をオンにしてください")
-            _fixStep.value = FixStep.OpenSettings
         }
     }
 
@@ -143,8 +131,11 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
         val next = chooseQueue.removeFirstOrNull()
         if (next != null) { _fixStep.value = FixStep.Choose(next); return }
         _fixStep.value = null
-        // 見えるようになったアカウントは、同期がオフなら自動でオンにする
-        fixStopped()
+        // 見えるようになったアカウントは、同期がオフと読めたら念のためオンにして同期を頼む（知らせはしない）
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.ensureAccountSync(c.prefs.hiddenAccounts.value) }
+            readSync()
+        }
     }
 
     /** アカウントを選んだ（またはやめた）あと */

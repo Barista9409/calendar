@@ -173,7 +173,7 @@ fun SyncScreen(onBack: () -> Unit, autoFix: Boolean = false, vm: CalendarsViewMo
     var autoDone by remember { mutableStateOf(false) }
     LaunchedEffect(autoFix, summary) {
         val k = summary?.kind
-        if (autoFix && !autoDone && k != null && k in setOf(SyncSummary.Kind.MASTER_OFF, SyncSummary.Kind.CHECK, SyncSummary.Kind.STOPPED)) {
+        if (autoFix && !autoDone && k != null && k in setOf(SyncSummary.Kind.MASTER_OFF, SyncSummary.Kind.CHECK)) {
             autoDone = true; vm.summaryAction()
         }
     }

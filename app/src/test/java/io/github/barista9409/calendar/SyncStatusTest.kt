@@ -110,10 +110,9 @@ class SyncStatusTest {
     }
 
     @Test fun stoppedAndInvisibleAccountsAreShown() {
-        // 見えるのにカレンダー同期がオフのままのアカウントは「同期が止まっています」［直す］。「同期できています」にはしない
+        // 見えるアカウントの同期が「オフ」と読めても赤い警告にしない（スマホではオンで同期も動いているのに、オフと読める機種がある）
         val stop = SyncSummary.of(f().copy(stopped = listOf("me@example.com")))
-        assertEquals(SyncSummary.Kind.STOPPED, stop.kind); assertTrue(stop.isError); assertEquals("直す", stop.action)
-        assertTrue(stop.sub.contains("me@example.com"))
+        assertEquals(SyncSummary.Kind.OK, stop.kind); assertFalse(stop.isError)
         // 見えないアカウントは「アカウントの確認が必要です」［確認する］
         val check = SyncSummary.of(f().copy(invisible = listOf("me@example.com")))
         assertEquals(SyncSummary.Kind.CHECK, check.kind); assertTrue(check.isError); assertEquals("確認する", check.action)

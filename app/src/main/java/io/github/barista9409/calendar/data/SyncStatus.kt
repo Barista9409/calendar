@@ -32,8 +32,8 @@ data class SyncStatus(
     val details: List<Pair<String, String>> get() = listOf(
         "スマホ全体の自動同期" to onOff(masterOn),
         "このアプリからアカウントが見えるか" to yesNo(access),
-        "このアカウントのカレンダー自動同期" to (if (access) onOff(accountOn) else "不明"),
-        "同期の対象" to when { !access -> "不明"; syncable > 0 -> "はい"; syncable == 0 -> "いいえ"; else -> "未確定" },
+        "このアカウントのカレンダー自動同期（アプリから読めた値）" to (if (access) onOff(accountOn) else "不明"),
+        "同期の対象（アプリから読めた値）" to when { !access -> "不明"; syncable > 0 -> "はい"; syncable == 0 -> "いいえ"; else -> "未確定" },
         "いま同期中" to yesNo(active),
         "同期の順番待ち" to yesNo(pending),
         "Google に未送信の変更（ほかのアプリの分も含む）" to "$dirty 件",
@@ -85,10 +85,10 @@ fun lastSyncLine(lastSyncAt: Long, today: LocalDate = LocalDate.now(), zone: Zon
 
 /** 同期画面の一番上に出す 1 枚 */
 data class SyncSummary(val kind: Kind, val title: String, val sub: String, val action: String, val last: String = "") {
-    enum class Kind { OK, SYNCING, PENDING, STUCK, MASTER_OFF, STOPPED, CHECK }
+    enum class Kind { OK, SYNCING, PENDING, STUCK, MASTER_OFF, CHECK }
 
     /** 赤い警告にするか（押して直すもの） */
-    val isError: Boolean get() = kind == Kind.STUCK || kind == Kind.MASTER_OFF || kind == Kind.STOPPED || kind == Kind.CHECK
+    val isError: Boolean get() = kind == Kind.STUCK || kind == Kind.MASTER_OFF || kind == Kind.CHECK
 
     companion object {
         /** これより長く届いていない変更は「送れていない」とする */
@@ -99,8 +99,8 @@ data class SyncSummary(val kind: Kind, val title: String, val sub: String, val a
             return when {
                 !f.masterOn -> SyncSummary(Kind.MASTER_OFF, "自動同期がオフです",
                     "スマホ全体の自動同期がオフのため、Google カレンダーの変更が自動では届きません", "オンにする", last)
-                f.stopped.isNotEmpty() -> SyncSummary(Kind.STOPPED, "同期が止まっています",
-                    f.stopped.joinToString("、") + " のカレンダー同期がオフです。このままでは Google の変更が届きません", "直す", last)
+                // 「見えるアカウントの同期がオフ」はまとめに出さない。スマホの設定ではオンで同期も動いているのに、
+                // アプリからはオフと読めてしまう機種がある（赤い警告が消えなくなる）。本当に止まっていれば「送れていない変更」で分かる
                 f.invisible.isNotEmpty() -> SyncSummary(Kind.CHECK, "アカウントの確認が必要です",
                     f.invisible.joinToString("、") + " の同期を確かめるため、アカウントを選んでください（パスワードは不要）", "確認する", last)
                 f.running -> SyncSummary(Kind.SYNCING, "同期しています…", "", "今すぐ同期", last)

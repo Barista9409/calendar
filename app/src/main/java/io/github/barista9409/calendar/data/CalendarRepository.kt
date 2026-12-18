@@ -241,8 +241,32 @@ class CalendarRepository(private val context: Context, private val prefs: Prefs,
         out.sortedBy { it.key.toIntOrNull() ?: 99 }
     }
 
-    suspend fun update(d: EventDraft, zone: ZoneId = ZoneId.systemDefault()) = withContext(Dispatchers.IO) {
+    /** 予定が今入っているカレンダーと、Google にすでにある予定か（同期用の ID があるか） */
+    private fun placement(eventId: Long): Pair<Long, Boolean>? =
+        cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, eventId), arrayOf(Events.CALENDAR_ID, Events._SYNC_ID), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getLong(0) to !c.isNull(1) else null }
+
+    private fun accountOf(calendarId: Long): String? =
+        cr.query(ContentUris.withAppendedId(Calendars.CONTENT_URI, calendarId), arrayOf(Calendars.ACCOUNT_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    /**
+     * 予定を保存する。保存後の予定の ID を返す（カレンダーを移したときは新しい ID）。
+     * Google にすでにある予定のカレンダーをスマホのデータの上で書き換えても、Google 側では元のカレンダーのままになり、
+     * スマホからは予定が消えてしまう。そのため移すときは、移し先に作り直して元を削除する（削除も作成も Google に届く）。
+     */
+    suspend fun update(d: EventDraft, zone: ZoneId = ZoneId.systemDefault()): Long = withContext(Dispatchers.IO) {
         val id = requireNotNull(d.eventId)
+        val now = placement(id)
+        if (now != null && EventMove.needsRecreate(d.isRecurring, now.first, d.calendarId, now.second)) {
+            val target = requireNotNull(d.calendarId)
+            // 予定の色の番号はアカウントごとなので、別のアカウントへ移すときはカレンダーの色に戻す
+            val sameAccount = accountOf(now.first) == accountOf(target)
+            val newId = insert(d.copy(eventId = null, colorKey = if (sameAccount) d.colorKey else null), zone)
+            cr.delete(ContentUris.withAppendedId(Events.CONTENT_URI, id), null, null)
+            sync?.localChanged(id, newId)
+            return@withContext newId
+        }
         val v = values(d, zone)
         d.calendarId?.let { if (!d.isRecurring) v.put(Events.CALENDAR_ID, it) }
         // 単発の予定に繰り返しを設定した場合
@@ -263,6 +287,7 @@ class CalendarRepository(private val context: Context, private val prefs: Prefs,
         }
         d.guests.filter { it.lowercase() !in current }.forEach { addAttendee(id, it) }
         sync?.localChanged(id)
+        id
     }
 
     private fun setReminder(eventId: Long, minutes: Int) {
@@ -380,4 +405,14 @@ class CalendarRepository(private val context: Context, private val prefs: Prefs,
         })?.let { ContentUris.parseId(it) }
         sync?.localChanged(instance.eventId, *listOfNotNull(exId).toLongArray())
     }
+}
+
+/** 予定のカレンダーを移すときの決めごと */
+object EventMove {
+    /**
+     * 作り直しが要るか：繰り返しでない予定で、カレンダーが変わり、すでに Google にある（同期用の ID がある）とき。
+     * まだ Google に届いていない予定は、カレンダーの欄を書き換えるだけで移し先から送られる。
+     */
+    fun needsRecreate(recurring: Boolean, currentCalendar: Long, newCalendar: Long?, onGoogle: Boolean): Boolean =
+        !recurring && newCalendar != null && newCalendar != currentCalendar && onGoogle
 }

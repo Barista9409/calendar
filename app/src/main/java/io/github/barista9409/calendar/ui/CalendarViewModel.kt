@@ -603,12 +603,12 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
                 // 保存した予定の ID（添付はこの予定に付ける。繰り返しはシリーズ全体）
                 val savedId: Long = if (id == null) repo.insert(d, zone) else {
                     when {
+                        // カレンダーを移したときは作り直すので、新しい ID になる
                         !d.isRecurring || begin == null -> repo.update(d, zone)
-                        scope == io.github.barista9409.calendar.model.RecurScope.THIS -> repo.saveOccurrence(d, id, begin, zone)
-                        scope == io.github.barista9409.calendar.model.RecurScope.FOLLOWING -> repo.saveFollowing(d, id, begin, zone)
-                        else -> repo.saveAll(d, id, begin, zone)
+                        scope == io.github.barista9409.calendar.model.RecurScope.THIS -> { repo.saveOccurrence(d, id, begin, zone); id }
+                        scope == io.github.barista9409.calendar.model.RecurScope.FOLLOWING -> { repo.saveFollowing(d, id, begin, zone); id }
+                        else -> { repo.saveAll(d, id, begin, zone); id }
                     }
-                    id
                 }
                 prefs.lastCalendarId = calId
                 closeSheet()

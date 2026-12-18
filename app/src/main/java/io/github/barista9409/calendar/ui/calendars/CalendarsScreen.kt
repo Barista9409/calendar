@@ -124,11 +124,8 @@ fun CalendarsScreen(onBack: () -> Unit, vm: CalendarsViewModel = viewModel()) {
                             onLink = { vm.link(account) }, onUnlink = { vm.unlink(account) },
                             onHide = { vm.setAccountHidden(account, it) },
                             onRemoveFromDevice = {
-                                val i = android.content.Intent("android.settings.ACCOUNT_SYNC_SETTINGS")
-                                    .putExtra("account", android.accounts.Account(account, "com.google"))
-                                runCatching { context.startActivity(i) }.onFailure {
-                                    runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) }
-                                }
+                                // アカウントを指定して開く呼び出しは、Android の版によっては何も開かないので、アカウントの一覧を開く
+                                runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) }
                             })
                     }
                     if (!accHidden) items(list, key = { it.id }) { c -> CalendarRow(c, onClick = { open = c }) }
@@ -174,13 +171,10 @@ fun SyncScreen(onBack: () -> Unit, autoFix: Boolean = false, vm: CalendarsViewMo
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     // 初回の案内から来たときは、すぐにオンにするか聞く
     LaunchedEffect(autoFix, summary) { if (autoFix && summary?.kind == SyncSummary.Kind.MASTER_OFF) vm.summaryAction() }
-    fun openAccountSettings(account: String) {
-        // そのアカウントの「アカウントの同期」画面を直接開く（パスワードなどの画面に迷わないように）
-        val direct = android.content.Intent("android.settings.ACCOUNT_SYNC_SETTINGS")
-            .putExtra("account", android.accounts.Account(account, "com.google"))
-        runCatching { context.startActivity(direct) }.onFailure {
-            runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) }
-        }
+    fun openAccountSettings(@Suppress("UNUSED_PARAMETER") account: String) {
+        // スマホの「アカウント」の一覧を開く（アカウントを指定して開く呼び出しは、Android の版によっては何も開かないため）
+        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) }
+            .onFailure { runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) } }
     }
 
     Scaffold(
@@ -210,8 +204,8 @@ fun SyncScreen(onBack: () -> Unit, autoFix: Boolean = false, vm: CalendarsViewMo
             dismissButton = { TextButton(onClick = { vm.answerMaster(false) }) { Text("オンにしない") } },
         )
 
-    if (trouble) TroubleDialog(sync.values.filter { it.account !in hiddenAccounts }, onClose = { trouble = false },
-        onOpenSettings = { openAccountSettings(it) })
+    if (trouble) TroubleDialog(sync.values.filter { it.account !in hiddenAccounts }, busy, onClose = { trouble = false },
+        onOpenSettings = { openAccountSettings(it) }, onTurnOn = { vm.turnOnAccountSync(it) })
 }
 
 /** 一番上のまとめ：同期できているか・同期中か・送信待ちか・送れていないか・自動同期がオフか、だけを出す */
@@ -253,7 +247,10 @@ private fun SummaryCard(s: SyncSummary, busy: Boolean, onAction: () -> Unit) {
 
 /** 困ったとき：アカウントごとの詳しい状態（問い合わせのときに見る） */
 @Composable
-private fun TroubleDialog(list: List<io.github.barista9409.calendar.data.SyncStatus>, onClose: () -> Unit, onOpenSettings: (String) -> Unit) {
+private fun TroubleDialog(
+    list: List<io.github.barista9409.calendar.data.SyncStatus>, busy: Boolean,
+    onClose: () -> Unit, onOpenSettings: (String) -> Unit, onTurnOn: (String) -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("困ったとき（詳しい状態）") },
@@ -271,7 +268,13 @@ private fun TroubleDialog(list: List<io.github.barista9409.calendar.data.SyncSta
                             Text(v, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+                    // アプリから見えるアカウントは、このアプリから同期をオンにできる（スマホの設定の「Google カレンダー」と同じ）
+                    if (io.github.barista9409.calendar.data.SyncStatus.canTurnOn(st)) {
+                        androidx.compose.material3.Button(onClick = { onTurnOn(st.account) }, enabled = !busy) { Text("このアカウントの同期をオンにする") }
+                    }
                     TextButton(onClick = { onOpenSettings(st.account) }) { Text("スマホの同期の設定を開く") }
+                    Text("開いた画面で「${st.account}」→「アカウントの同期」→「Google カレンダー」をオンにして、右上の ︙ →「今すぐ同期」",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

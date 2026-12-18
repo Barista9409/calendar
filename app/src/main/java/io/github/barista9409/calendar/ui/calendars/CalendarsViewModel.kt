@@ -132,6 +132,17 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 「困ったとき」から：そのアカウントのカレンダー同期をオンにして、すぐ同期を頼む。結果を読み直して知らせる */
+    fun turnOnAccountSync(account: String) = run {
+        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.turnOnAccountSync(account) }
+        readSync()
+        val st = _sync.value[account]
+        _messages.tryEmit(
+            if (ok && st != null && st.syncable != 0) "$account の同期をオンにして、同期を始めました。1〜2 分すると予定が届きます"
+            else "$account の同期をオンにできませんでした。「スマホの同期の設定を開く」から「Google カレンダー」をオンにしてください"
+        )
+    }
+
     fun setVisible(cal: CalendarInfo, visible: Boolean) = c.prefs.setCalendarVisible(cal.id, visible)
 
     init {

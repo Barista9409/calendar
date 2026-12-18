@@ -74,4 +74,6 @@
 | 66 | PDF を共有したのに添付されない（ファイルではなく、件名＝ファイル名・本文＝期限つきのダウンロード用リンクで共有するアプリがある） | 自動：ShareToEventTest.linkToFileIsDownloadedAndAttached / linkToWebPageStaysAsText / linkHelpers。目視：本文がリンクだけなら受け取ってすぐダウンロード（ウェブページは除く、50MB まで）。予定名は拡張子を外したファイル名、リンクは説明に残さない。ダウンロードできなければ知らせてリンクを説明に入れる |
 | 67 | 共有したリンクの期限が切れていて受け取れないのに、理由が分からない | 自動：ShareToEventTest.expiredLinkIsExplained / deniedLinkIsExplained / choiceDialogShowsProblem。目視：X-Amz-Date＋X-Amz-Expires で期限切れを先に判定、403/410 も理由つき。共有の選択画面に赤字で理由と対処（共有元で開き直してすぐ共有／ファイルを保存してファイルアプリから共有）。開けないリンクは説明に残さない |
 | 68 | Google カレンダーには出るのにこのアプリに出ない予定がある（原因が分からない） | 自動：EventDiagnosisTest、ScreenRenderTest.syncScreenOpens。目視：設定 →「同期」の「予定が出ないときに調べる」。予定名でスマホのカレンダーのデータをそのまま探し、無ければ「スマホのデータに無い」、あれば出ない理由（削除済み・取り消し・同期していないカレンダー・使わないアカウント・メニューでオフ）。「スマホにあるカレンダーを見る」で全カレンダーを生のまま一覧 |
+| 69 | 「スマホの同期の設定を開く」を押しても何も開かない | 目視：ACCOUNT_SYNC_SETTINGS（アカウント指定）は版によって無反応なので、ACTION_SYNC_SETTINGS（アカウントの一覧）を開き、開いた先の操作を書き添える。アカウント削除の案内も同じ |
+| 70 | 予定が届かない（このアカウントのカレンダー同期が本当にオフ） | 自動：SyncStatusTest.canTurnOnAccountSyncFromApp。目視：「困ったとき」で、見えるアカウントがオフか対象外なら［このアカウントの同期をオンにする］（setIsSyncable＋setSyncAutomatically＋同期依頼、読み直して結果を表示） |
 作業環境のビルドと単体テストが成功し、上の目視項目を確認してからリリースする。

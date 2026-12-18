@@ -40,6 +40,11 @@ data class SyncStatus(
         "スマホに同期していないカレンダー" to "$unsynced 個",
     )
 
+    companion object {
+        /** このアプリから同期をオンにできるか（アカウントが見えていて、オフか同期の対象外になっている） */
+        fun canTurnOn(st: SyncStatus): Boolean = st.access && (!st.accountOn || st.syncable == 0)
+    }
+
     private fun onOff(b: Boolean) = if (b) "オン" else "オフ"
     private fun yesNo(b: Boolean) = if (b) "はい" else "いいえ"
 }

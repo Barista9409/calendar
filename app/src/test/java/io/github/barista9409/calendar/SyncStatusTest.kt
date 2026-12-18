@@ -99,4 +99,13 @@ class SyncStatusTest {
         assertEquals("習い事", e.displayTitle)
         assertEquals("↑ 習い事", e.copy(pendingUpload = true).displayTitle)
     }
+
+    @Test fun canTurnOnAccountSyncFromApp() {
+        // アカウントが見えていて、オフか対象外なら、このアプリからオンにするボタンを出す
+        val base = SyncStatus("me@example.com", masterOn = true, accountOn = false, active = false, pending = false, syncable = 0, access = true)
+        assertTrue(SyncStatus.canTurnOn(base))
+        assertTrue(SyncStatus.canTurnOn(base.copy(syncable = 1)))
+        assertFalse(SyncStatus.canTurnOn(base.copy(accountOn = true, syncable = 1)))
+        assertFalse(SyncStatus.canTurnOn(base.copy(access = false)))   // 見えないアカウントは設定できない
+    }
 }

@@ -70,6 +70,23 @@ class CalendarRepository(private val context: Context, private val prefs: Prefs,
         Unit
     }
 
+    /**
+     * Google カレンダーにあるのにスマホに同期されていないカレンダーを、自動で同期する（開くたびに呼ぶ）。
+     * Google カレンダーアプリはスマホのデータを通さずに全部見せるので、同期されていないと予定が黙って出なくなる。
+     * 一度オンにしたカレンダーは覚えておき、あとでほかのアプリでオフにされても、もう一度はオンにしない。
+     * 同期したカレンダーの名前を返す（知らせる用）。
+     */
+    suspend fun autoSyncCalendars(): List<String> = withContext(Dispatchers.IO) {
+        val sp = context.getSharedPreferences("sync_state", Context.MODE_PRIVATE)
+        val done = sp.getStringSet("auto_synced_cals", emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+        val pick = CalendarAutoSync.pick(unsyncedCalendars(), prefs.hiddenAccounts.value, done)
+        if (pick.isEmpty()) return@withContext emptyList()
+        pick.forEach { runCatching { enableSync(it.first) } }
+        sp.edit().putStringSet("auto_synced_cals", (done + pick.map { it.first }).map { it.toString() }.toSet()).apply()
+        sync?.requestAll()
+        pick.map { it.second }
+    }
+
     suspend fun calendars(includeHiddenAccounts: Boolean = false): List<CalendarInfo> = withContext(Dispatchers.IO) {
         val hiddenAccounts = if (includeHiddenAccounts) emptySet() else prefs.hiddenAccounts.value
         if (!hasPermission()) return@withContext emptyList()
@@ -415,4 +432,11 @@ object EventMove {
      */
     fun needsRecreate(recurring: Boolean, currentCalendar: Long, newCalendar: Long?, onGoogle: Boolean): Boolean =
         !recurring && newCalendar != null && newCalendar != currentCalendar && onGoogle
+}
+
+/** 同期されていないカレンダーの自動同期の決めごと */
+object CalendarAutoSync {
+    /** 自動で同期するもの：このアプリで使うアカウントのもので、まだ自動でオンにしたことがないもの。(id, 名前, アカウント) */
+    fun pick(unsynced: List<Triple<Long, String, String>>, hiddenAccounts: Set<String>, done: Set<Long>): List<Triple<Long, String, String>> =
+        unsynced.filter { it.third !in hiddenAccounts && it.first !in done }
 }

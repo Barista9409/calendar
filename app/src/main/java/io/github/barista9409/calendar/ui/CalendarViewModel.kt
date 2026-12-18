@@ -200,6 +200,11 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
             c.sync.consumeFixedNotice().takeIf { it.isNotEmpty() }?.let {
                 _messages.tryEmit(UiMessage.Info(it.joinToString("、") + " のカレンダー同期がオフだったので、オンにしました"))
             }
+            // Google にあるのにスマホに同期されていないカレンダーは自動で同期する（予定が黙って出なくならないように）
+            runCatching { c.repository.autoSyncCalendars() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let {
+                _messages.tryEmit(UiMessage.Info("「" + it.joinToString("」「") + "」をスマホに同期しました。まもなく予定が届きます"))
+                refresh()
+            }
             c.sync.requestIfStale()
         }
     }

@@ -102,7 +102,7 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
     fun unlink(account: String) { google.unlink(account); _messages.tryEmit("連携を解除しました") }
     /** 今すぐ同期（全アカウント。自動同期がオフでも 1 回は同期される） */
     fun syncNow() = run {
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.requestAll(upload = true, manual = true) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.sync.requestAll(manual = true) }
     }
 
     // ---------------- まとめの 1 枚のボタン ----------------
@@ -154,7 +154,7 @@ class CalendarsViewModel(app: Application) : AndroidViewModel(app) {
     private fun resend() = run("もう一度送っています。届くと「送信待ち」が消えます") {
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             c.sync.googleAccounts().filter { c.sync.hasAccess(it) }.forEach { runCatching { c.sync.turnOnAccountSync(it) } }
-            c.sync.requestAll(upload = true, manual = true)
+            c.sync.requestAll(manual = true)
         }
     }
 

@@ -34,6 +34,17 @@ sealed interface Sheet {
     data class Edit(val draft: EventDraft) : Sheet
 }
 
+/** 開いている予定の詳細と、読み直した予定の照らし合わせ */
+object OpenEvent {
+    /** 新しい内容。変わっていない・見つからないときは null。繰り返しは同じ回だけ、単発は日時が変わっていても同じ予定とみなす */
+    fun fresh(shown: EventInstance, list: List<EventInstance>): EventInstance? {
+        val same = list.filter { it.eventId == shown.eventId }
+        val hit = same.firstOrNull { it.begin == shown.begin }
+            ?: same.singleOrNull()?.takeIf { !it.isRecurring && !shown.isRecurring }
+        return hit?.takeIf { it != shown }
+    }
+}
+
 enum class SheetSize { HALF, FULL }
 
 /** 予定詳細の添付ファイル欄の状態 */
@@ -94,6 +105,8 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     private val _events = MutableStateFlow<List<EventInstance>>(emptyList())
     private var loadedFrom: LocalDate? = null
     private var loadedTo: LocalDate? = null
+    /** 読み込みの番号。後から始めた読み込みを、先に始めた古い結果で上書きしないため */
+    private var loadSeq = 0
 
     private val _viewMode = MutableStateFlow(prefs.viewMode)
     val viewMode: StateFlow<ViewMode> = _viewMode.asStateFlow()
@@ -177,7 +190,7 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Google と今すぐ同期して再表示（自動同期がオフでも 1 回は同期される） */
     fun syncNow() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { getApplication<Application>().container.sync.requestAll(upload = true, manual = true) }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { getApplication<Application>().container.sync.requestAll(manual = true) }
         refresh()
     }
 
@@ -231,7 +244,20 @@ class CalendarViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadEvents(from: LocalDate, to: LocalDate) {
         val s = from.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         val e = to.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
-        _events.value = repo.instances(s, e)
+        val seq = ++loadSeq
+        val list = repo.instances(s, e)
+        if (seq != loadSeq) return
+        _events.value = list
+        updateOpenEvent(list)
+    }
+
+    /** 開いたままの予定の詳細を、同期で届いた新しい内容にする（古い内容のまま編集して上書きしないように） */
+    private fun updateOpenEvent(list: List<EventInstance>) {
+        val shown = (_sheet.value as? Sheet.Event)?.instance ?: return
+        val fresh = OpenEvent.fresh(shown, list) ?: return
+        _sheet.value = Sheet.Event(fresh)
+        if (fresh.description != shown.description || fresh.calendarId != shown.calendarId) loadAttachments(fresh)
+        viewModelScope.launch { _guests.value = repo.guests(fresh.eventId) }
     }
 
     // ---- 表示 ----

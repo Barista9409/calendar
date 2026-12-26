@@ -28,7 +28,7 @@ class WidgetSyncJob : JobService() {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             try {
                 val sync = app.container.sync
-                sync.requestAll(upload = true)
+                sync.requestAll()
                 // 始まるのを待ち（最大 5 秒）、終わるのを待つ（最大 30 秒。同期の見守りは 20 秒で打ち切る）
                 withTimeoutOrNull(5_000) { sync.run.first { it.running } }
                 withTimeoutOrNull(30_000) { sync.run.first { !it.running } }

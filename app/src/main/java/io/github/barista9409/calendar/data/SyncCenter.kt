@@ -84,21 +84,26 @@ class SyncCenter(private val context: Context) {
         begin(manual)
     }
 
-    /** すべてのアカウントを今すぐ同期 */
+    /**
+     * すべてのアカウントを今すぐ同期。
+     * upload = true は「このスマホの変更を送るだけ」の依頼で、Google 側の変更は取りに行かない（SYNC_EXTRAS_UPLOAD）。
+     * Google の変更を受け取りたいとき（今すぐ同期・引っぱって更新・ウィジェットの見出し）は false のまま使う（送信もされる）。
+     */
     fun requestAll(upload: Boolean = false, manual: Boolean = false) {
         runCatching { ContentResolver.requestSync(null, auth, extras(upload)) }
-        val now = System.currentTimeMillis()
-        val e = sp.edit()
-        googleAccounts().forEach { e.putLong("req_$it", now) }
-        e.apply()
+        // 送るだけの依頼は「受け取りを頼んだ」と数えない（数えると、次に開いたときの受け取りが飛ばされる）
+        if (!upload) {
+            val now = System.currentTimeMillis()
+            val e = sp.edit()
+            googleAccounts().forEach { e.putLong("req_$it", now) }
+            e.apply()
+        }
         begin(manual)
     }
 
-    /** アプリを開いたときなど。前回頼んでから minGapMs 以上たっていれば同期を頼む */
-    fun requestIfStale(minGapMs: Long = 5 * 60_000L) {
-        val now = System.currentTimeMillis()
-        val accounts = googleAccounts()
-        if (accounts.any { now - maxOf(lastRequestAt(it), lastSyncAt(it)) >= minGapMs }) requestAll()
+    /** アプリを開いたとき・戻ったとき。直前に頼んだばかりでなければ、Google の変更を取りに行く */
+    fun requestIfStale() {
+        if (SyncProgress.needsPull(googleAccounts().map { lastRequestAt(it) }, System.currentTimeMillis())) requestAll()
     }
 
     private val sendLater = Runnable { requestAll(upload = true) }
@@ -406,6 +411,15 @@ object SyncProgress {
 
     /** 頼んだ同期を「終わった」と扱うか：動きを見て終わった、または待ち切ってこのアプリの変更がすべて届いている */
     fun finishedOk(done: Boolean, timedOut: Boolean, pending: Int): Boolean = done || (timedOut && pending == 0)
+
+    /** 続けて開き直したときに、同期を頼みすぎないための間隔 */
+    const val PULL_GAP_MS = 15_000L
+
+    /**
+     * 開いたときに Google の変更を取りに行くか：受け取りを最後に頼んだ時刻だけで決める。
+     * 「最後の同期」は、ほかのアカウントやほかのアプリの書き換えでも新しくなるので、ここでは使わない。
+     */
+    fun needsPull(lastRequests: List<Long>, now: Long): Boolean = lastRequests.any { now - it !in 0 until PULL_GAP_MS }
 
     /** これだけ待っても同期の動きが見えなければ、見守りを終える（端末によっては頼んでも動きが見えない） */
     const val TIMEOUT_MS = 20_000L

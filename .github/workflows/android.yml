@@ -23,7 +23,8 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Build and unit test
-        run: ./gradlew assembleDebug testDebugUnitTest --console=plain --stacktrace
+        shell: bash
+        run: ./gradlew assembleDebug testDebugUnitTest --console=plain --stacktrace -i | grep -vE "^(Caching|Build cache|Resolve|File|Task|Skipping)" | tail -n 4000
       # アカウントの Artifact 保存容量が上限の場合でもビルド結果は成功扱いにする
       - name: Upload debug APK
         continue-on-error: true

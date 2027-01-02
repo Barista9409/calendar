@@ -62,7 +62,15 @@ private fun VStack(modifier: GlanceModifier = GlanceModifier, items: List<@Compo
     }
 }
 
-class DayWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = DayWidget() }
+class DayWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = DayWidget()
+
+    override fun onUpdate(context: Context, appWidgetManager: android.appwidget.AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
+        // スマホの再起動で消えた予約も、ここで作り直す
+        WidgetClock.scheduleAsync(context)
+    }
+}
 
 class DayWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
@@ -73,7 +81,6 @@ class DayWidget : GlanceAppWidget() {
     @Composable
     private fun Content() {
         val context = LocalContext.current
-        val t = widgetTheme(context)
         val prefs = currentState<Preferences>()
         val tick = prefs[TICK_KEY] ?: 0L
         // 見出しタップの同期中（同期が終わるとジョブが印を消す。念のため 90 秒で出さない）
@@ -84,12 +91,14 @@ class DayWidget : GlanceAppWidget() {
             value = WidgetData.load(context, today, today.plusDays(30)) ?: emptyMap()
         }
         val nowMs = System.currentTimeMillis()
-        // 今日（終わった予定は除く）と、予定がある今後の日
-        val days = (0 until 30).map { today.plusDays(it.toLong()) }.mapNotNull { day ->
-            val list = data.orEmpty()[day].orEmpty().filter { day != today || it.isLong || it.end > nowMs }
-            if (list.isEmpty() && day != today) null else day to list
-        }
+        DayContent(WidgetData.upcomingDays(data.orEmpty(), today, nowMs), today, zone, refreshing)
+    }
 
+    /** 見出しと予定の一覧（テストでは、予定が多いときの大きさもこれで測る） */
+    @Composable
+    internal fun DayContent(days: List<Pair<LocalDate, List<EventInstance>>>, today: LocalDate, zone: ZoneId, refreshing: Boolean) {
+        val context = LocalContext.current
+        val t = widgetTheme(context)
         Column(GlanceModifier.fillMaxSize().background(t.bg).cornerRadius(20.dp).padding(horizontal = 8.dp, vertical = 8.dp)) {
             CenteredHeader(context, t, MonthWidget.title(today, narrow = LocalSize.current.width < 300.dp), refreshing)
             LazyColumn(GlanceModifier.fillMaxSize()) {

@@ -81,4 +81,7 @@
 | 73 | このアプリで予定のカレンダーを変えると、Google カレンダーでは元のカレンダーのままで、このアプリからは予定が消える | 自動：EventMoveTest。目視：Google にある予定のカレンダーを変えて保存 → 移し先に作り直し、元を削除（CalendarRepository.update）。同期のあと Google カレンダーでも移し先に出て、元のカレンダーには残らない。添付・通知・ゲストも付いたまま。別アカウントへ移したときは予定の色をカレンダーの色に戻す |
 | 74 | Google カレンダーでは見える予定が出ない（その予定のカレンダーがスマホに同期されていない。名前を変えたメインのカレンダーなど） | 自動：CalendarAutoSyncTest。目視：アプリを開くと、使うアカウントの同期されていないカレンダーを自動で同期し「「…」をスマホに同期しました」と知らせる（syncIfStale → autoSyncCalendars）。一度オンにしたカレンダーは、ほかでオフにされてももう一度はオンにしない |
 | 75 | Google カレンダーで直した予定が反映されないことがある（［今すぐ同期］などが「送るだけ」の依頼で受け取りに行かない・開いても 5 分間は同期を頼まない・開いたままの詳細が古い） | 自動：GoogleChangesTest。目視：受け取りたい所（今すぐ同期・引っぱって更新・ウィジェットの見出し・開いたとき）で requestAll に upload = true を付けない（SYNC_EXTRAS_UPLOAD は送信だけ）。Google カレンダーで直す → このアプリに戻る → 予定・開いたままの詳細が新しくなる |
+| 76 | 予定が多いと日ウィジェットが古いまま変わらない（30 日分を全部載せて、1 回で渡せる 1MB を超えていた） | 自動：DayWidgetTest.busyWidgetFitsInOneTransaction / busyCalendarIsCut / sparseCalendarShowsWholeMonth。載せるのは WidgetData.MAX_EVENTS 件まで |
+| 77 | アプリが閉じているときの変更でウィジェットが描き直されない（起動処理が WidgetRefreshJob を予約し直し、始まったジョブを取り消していた） | 自動：DayWidgetTest.startingAppDoesNotReplaceRefreshJob。目視：CalendarApp.onCreate は schedule でなく ensure |
+| 78 | 日ウィジェットに終わった予定が残る・日付が変わっても昨日のまま | 自動：DayWidgetTest.finishedEventsDisappear / redrawsWhenNextEventEndsOrDayChanges。目視：WidgetUpdater.updateAll と DayWidgetReceiver.onUpdate で WidgetClock を予約（10 分の幅） |
 作業環境のビルドと単体テストが成功し、上の目視項目を確認してからリリースする。

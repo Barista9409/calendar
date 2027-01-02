@@ -43,6 +43,15 @@ class WidgetRefreshJob : JobService() {
     companion object {
         private const val JOB_ID = 4242
 
+        /**
+         * 予約がなければ予約する（アプリの起動時）。
+         * 予約済みか実行中なら触らない：このジョブがアプリを起こしたときに予約し直すと、始まったばかりのジョブが取り消され、描き直しが抜ける。
+         */
+        fun ensure(context: Context) {
+            val js = context.getSystemService(JobScheduler::class.java) ?: return
+            if (js.getPendingJob(JOB_ID) == null) schedule(context)
+        }
+
         fun schedule(context: Context) {
             val js = context.getSystemService(JobScheduler::class.java) ?: return
             val job = JobInfo.Builder(JOB_ID, ComponentName(context, WidgetRefreshJob::class.java))

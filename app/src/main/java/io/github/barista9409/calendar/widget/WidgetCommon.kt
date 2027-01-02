@@ -123,6 +123,29 @@ fun widgetTheme(context: Context): WTheme {
 }
 
 object WidgetData {
+    /**
+     * 日ウィジェットに載せる予定の上限。ウィジェットの中身は 1 回で渡せる大きさに限りがあり、
+     * 超えるとホーム画面に届かず、古い表示のまま残る（1 件で約 2.2KB、縦向きと横向きの 2 組を 1MB 以内で送る）。
+     */
+    const val MAX_EVENTS = 80
+
+    /** 今日（終わった予定は除く）と、予定がある今後の日。[max] 件に収まる所まで */
+    fun upcomingDays(
+        data: Map<LocalDate, List<EventInstance>>, today: LocalDate, nowMs: Long, max: Int = MAX_EVENTS,
+    ): List<Pair<LocalDate, List<EventInstance>>> {
+        val out = mutableListOf<Pair<LocalDate, List<EventInstance>>>()
+        var left = max
+        for (i in 0 until 30) {
+            val day = today.plusDays(i.toLong())
+            val list = data[day].orEmpty().filter { day != today || it.isLong || it.end > nowMs }
+            if (list.isEmpty() && day != today) continue
+            if (left <= 0) break
+            out += day to list.take(left)
+            left -= list.size
+        }
+        return out
+    }
+
     /** 表示中のカレンダー（メニューで非表示にしたものを除く）の予定を日付ごとに */
     suspend fun load(context: Context, from: LocalDate, toExclusive: LocalDate): Map<LocalDate, List<EventInstance>>? {
         val c = context.container
@@ -196,10 +219,36 @@ object WidgetUpdater {
                 w.update(context, id)
             }
         }
+        runCatching { WidgetClock.schedule(context) }
     }
 
     fun updateAllAsync(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { runCatching { updateAll(context.applicationContext) } }
+    }
+}
+
+/** 予定が終わったときと日付が変わったときに、日ウィジェットを描き直す予約（画面が消えている間は動かない） */
+object WidgetClock {
+    /** 次に描き直す時刻：今日の予定のうち次に終わるもの。なければ明日の 0 時 */
+    fun nextChange(todayEvents: List<EventInstance>, today: LocalDate, nowMs: Long, zone: ZoneId): Long {
+        val midnight = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return todayEvents.filter { !it.isLong && it.end > nowMs }.minOfOrNull { it.end }?.coerceAtMost(midnight) ?: midnight
+    }
+
+    suspend fun schedule(context: Context) {
+        if (GlanceAppWidgetManager(context).getGlanceIds(DayWidget::class.java).isEmpty()) return
+        val today = LocalDate.now()
+        val events = WidgetData.load(context, today, today.plusDays(1))?.get(today).orEmpty()
+        val at = nextChange(events, today, System.currentTimeMillis(), ZoneId.systemDefault())
+        val pi = android.app.PendingIntent.getBroadcast(context, 4244, Intent(context, CalendarChangedReceiver::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        // 正確な時刻の予約には特別な許可がいるので、10 分の幅で頼む
+        context.getSystemService(android.app.AlarmManager::class.java)
+            .setWindow(android.app.AlarmManager.RTC, at + 1_000, 10 * 60_000L, pi)
+    }
+
+    fun scheduleAsync(context: Context) {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { runCatching { schedule(context.applicationContext) } }
     }
 }
 

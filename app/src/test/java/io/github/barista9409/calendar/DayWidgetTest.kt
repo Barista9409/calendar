@@ -62,7 +62,9 @@ class DayWidgetTest {
 
     @Test fun busyCalendarIsCut() {
         val days = WidgetData.upcomingDays(busy(12), today, at(today, 0))
-        assertEquals(WidgetData.MAX_EVENTS, days.sumOf { it.second.size })
+        // 上限を超えず、載せた日の予定は 1 件も抜けない
+        assertTrue(days.sumOf { it.second.size } <= WidgetData.MAX_EVENTS)
+        assertEquals(List(6) { 12 }, days.map { it.second.size })
         assertEquals(today, days.first().first)
     }
 

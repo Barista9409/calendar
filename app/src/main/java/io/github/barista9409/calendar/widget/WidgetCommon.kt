@@ -139,7 +139,8 @@ object WidgetData {
             val day = today.plusDays(i.toLong())
             val list = data[day].orEmpty().filter { day != today || it.isLong || it.end > nowMs }
             if (list.isEmpty() && day != today) continue
-            if (left <= 0) break
+            // 途中で切ると予定が抜けて見えるので、入りきらない日は丸ごと載せない（最初の日だけは上限まで載せる）
+            if (out.isNotEmpty() && list.size > left) break
             out += day to list.take(left)
             left -= list.size
         }
